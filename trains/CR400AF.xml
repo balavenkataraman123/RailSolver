@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  railsim train definition. Units are in the attribute names.
+    consist     length_m                       overall train length (speed limits hold until the rear clears)
+    mass        tare_t, payload_t              empty mass and passenger load (tonnes)
+                rotational_factor              rotating-mass allowance (1.04-1.10 typical)
+    speed       max_operating_kmh              top speed used by default
+                max_design_kmh                 used with -use-design-speed
+    traction    power_kw                       power at the wheel
+                max_tractive_effort_kn         starting / adhesion-limited effort
+                <curve><point v_kmh force_kn/>   optional measured effort curve (overrides the two above)
+    braking     service_decel_ms2              planning braking rate (not emergency)
+    resistance  a_kn, b_kn_per_kmh, c_kn_per_kmh2   Davis: R = A + B v + C v^2 (v in km/h)
+    curving     max_cant_deficiency_mm         unbalanced superelevation the train may run with
+                tilting                        informational
+    limits      max_grade_percent              warning threshold, and default for -vertical capped
+-->
+<train id="CR400AF" name="CRRC CR400AF Fuxing (8-car)">
+  <notes>
+    Approximate figures from public sources; check them before relying on the results.
+    8-car (4M4T) set, about 576 seats, 350 km/h in service, 400 km/h design.
+    Running resistance is a typical Chinese 350 km/h EMU formula,
+    w = 0.53 + 0.00242 v + 0.000122 v^2 N/kN, scaled to the loaded weight (about 4,860 kN).
+    Cant deficiency of 90 mm is the upper value used in Chinese 350 km/h design practice.
+  </notes>
+  <consist cars="8" length_m="209"/>
+  <mass tare_t="450" payload_t="46" rotational_factor="1.06"/>
+  <speed max_operating_kmh="350" max_design_kmh="400"/>
+  <traction power_kw="9750" max_tractive_effort_kn="280"/>
+  <braking service_decel_ms2="0.6"/>
+  <resistance a_kn="2.58" b_kn_per_kmh="0.01177" c_kn_per_kmh2="0.000593"/>
+  <curving max_cant_deficiency_mm="90" tilting="false"/>
+  <limits max_grade_percent="3.0"/>
+</train>

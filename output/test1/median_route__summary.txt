@@ -1,0 +1,23 @@
+== Siemens American Pioneer 220 (Brightline West) on median route ==
+  distance               350.8 km (218.0 mi)
+  trip time            1:39:49  (running 1:37:49, dwell 0:02:00, 1 intermediate stops)
+  average speed          215.1 km/h running (134 mph)
+  top speed reached      321.9 km/h (train limit 322)
+  time at >= 95% of max speed: 14% of distance
+  time lost to curves  0:20:50  (67 curve restrictions)
+  sharpest curve           122 m radius
+  steepest grade          7.70 %  (28.4 km steeper than the train's 4.0% rating)
+  traction energy         9287 kWh (26.5 kWh/km, no regen credit)
+  most restrictive curves:
+      km   length   radius   limit      lat         lon
+      0.0   1490 m    122 m    54 km/h  36.03930  -115.18682
+    349.9    840 m    259 m    79 km/h  34.10615  -117.56615
+    346.5   1010 m    532 m   114 km/h  34.10650  -117.53430
+    328.5   1380 m    618 m   123 km/h  34.22422  -117.41047
+    308.9   5170 m    805 m   140 km/h  34.34628  -117.47441
+    323.4   1770 m    905 m   148 km/h  34.25522  -117.44935
+    172.7    810 m    922 m   150 km/h  35.07869  -116.39945
+    234.0    910 m    936 m   151 km/h  34.88666  -117.00869
+    317.9   1280 m    951 m   152 km/h  34.30297  -117.46154
+     76.0    720 m    955 m   152 km/h  35.47056  -115.50490
+  stop Hesperia             km   299.7  arrive 1:19:18  dwell 120 s
