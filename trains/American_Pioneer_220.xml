@@ -9,7 +9,7 @@
     Cant deficiency of 5 in (127 mm) is a typical FRA Tier III qualification value for non-tilting trains.
     Velaro trains are rated for 4 % grades (Cologne-Frankfurt), relevant to Cajon Pass.
   </notes>
-  <consist cars="8" length_m="200"/>
+  <consist cars="8" length_m="200" seats="375"/>
   <mass tare_t="454" payload_t="30" rotational_factor="1.06"/>
   <speed max_operating_kmh="321.9" max_design_kmh="354.1"/>
   <traction power_kw="8000" max_tractive_effort_kn="283"/>
@@ -17,4 +17,5 @@
   <resistance a_kn="2.6" b_kn_per_kmh="0.013" c_kn_per_kmh2="0.00056"/>
   <curving max_cant_deficiency_mm="127" tilting="false"/>
   <limits max_grade_percent="4.0"/>
+  <appearance style="hsr" nose="long" body="#eceef0" stripe="#f2c200" accent="#2d2d2d"/>
 </train>

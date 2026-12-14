@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- railsim train definition; see CR400AF.xml for the schema. -->
-<train id="CR400AF-A" name="CRRC CR400AF-A Fuxing (16-car)">
+<train id="CR400AF-A" family="CR400AF" variant="16 cars" name="CRRC CR400AF-A Fuxing (16-car)">
   <notes>
     Approximate figures from public sources; check them before relying on the results.
     16-car (8M8T) long version of the CR400AF: about 414 m, about 1,190 seats, 350 km/h in service.
@@ -10,7 +10,7 @@
     Needs platforms of at least ~420 m; the existing Toronto Union and Montreal terminals are assumed
     able to take it. Intermediate stations may not be.
   </notes>
-  <consist cars="16" length_m="414"/>
+  <consist cars="16" length_m="414" seats="1193"/>
   <mass tare_t="900" payload_t="95" rotational_factor="1.06"/>
   <speed max_operating_kmh="350" max_design_kmh="400"/>
   <traction power_kw="19500" max_tractive_effort_kn="560"/>
@@ -18,4 +18,5 @@
   <resistance a_kn="5.16" b_kn_per_kmh="0.02354" c_kn_per_kmh2="0.000949"/>
   <curving max_cant_deficiency_mm="90" tilting="false"/>
   <limits max_grade_percent="3.0"/>
+  <appearance style="hsr" nose="long" body="#f4f5f7" stripe="#c8102e" accent="#20242a"/>
 </train>

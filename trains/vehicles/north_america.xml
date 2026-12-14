@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  railsim vehicle catalog for the consist maker (web UI: Consist maker page).
+  Every vehicle is one car; a consist is a list of them, turned into a train by railsim/consist.py.
+
+    dimensions  length_m, axles, frontal_area_m2      frontal area drives the aerodynamic (Davis C) term
+    mass        tare_t                                empty mass, tonnes
+    speed       max_kmh                               the consist runs at the lowest max_kmh of its vehicles
+    traction    (locomotives only)
+                rated_power_kw                        engine (diesel) or continuous (electric) power
+                hep_mode_power_kw                     engine power available while it also supplies head-end power
+                efficiency                            engine power -> power at the rail (1.0 if rated at the rail)
+                max_tractive_effort_kn                starting tractive effort
+                hep_from_prime_mover                  true: coach HEP load is subtracted from traction power
+                hep_capacity_kw                       informational; a warning if the coaches need more
+                sfc_g_per_kwh                         optional, diesel engines: fuel consumption (default 215 g/kWh).
+                                                      A consist with a diesel locomotive reports fuel in litres:
+                                                      wheel work / efficiency + coach HEP load over the trip.
+    passengers  seats, hep_kw (coaches)               seats x load factor x passenger mass = payload
+    curving     max_cant_deficiency_mm                the consist uses the lowest value of its vehicles
+    appearance  style, body, stripe, accent           thumbnail drawing only
+
+  Sources: [W] English Wikipedia articles GE_Genesis, Siemens_ACS-64, Siemens_Charger, MPI_MPXpress, Amfleet,
+  Superliner_(railcar), Bombardier_BiLevel_Coach, Siemens_Venture, LRC_(train), GE_Dash_8-32BWH, EMD_F40PH, EMD_F59PH,
+  Horizon_(railcar), Viewliner; [VIA] corpo.viarail.ca train-fleet pages; [TT] transittoronto.ca/regional/2512.shtml
+  and 2505.shtml; [DS] thedieselshop.us EMD F40PH-2 data sheet;
+  [FR97] Federal Register 1997-04-14 (97-9455), Amtrak cant-deficiency petition; [CFR] 49 CFR 213.57.
+  Values marked "est" in the notes are estimates. Check them before relying on the results.
+  Cant deficiency: 3 in (76 mm) is allowed for any vehicle; more needs FRA approval of the vehicle type [CFR].
+-->
+<vehicles>
+  <!-- ======================================================================= locomotives -->
+  <vehicle id="P42DC" kind="locomotive" name="GE P42DC Genesis" traction="diesel-electric (DC motors)">
+    <notes>1996-2001, about 228 built (Amtrak, VIA Rail). 3,170 kW (4,250 hp) engine; 2,650 kW in HEP mode
+      with no HEP load and 1,880 kW at full 800 kW HEP load [W]. Starting effort 280 kN [W].
+      Efficiency engine-to-rail 0.82 (est). 127 mm (5 in) cant deficiency (est; Amtrak asked FRA for 6 in in 1997 [FR97]).</notes>
+    <dimensions length_m="21.03" axles="4" frontal_area_m2="10.5"/>
+    <mass tare_t="121.7"/>
+    <speed max_kmh="177"/>
+    <traction rated_power_kw="3170" hep_mode_power_kw="2650" efficiency="0.82" max_tractive_effort_kn="280"
+              hep_from_prime_mover="true" hep_capacity_kw="800"/>
+    <curving max_cant_deficiency_mm="127"/>
+    <appearance style="genesis" body="#c9cdd2" stripe="#c8102e" accent="#1d3f8f"/>
+  </vehicle>
+  <vehicle id="ACS64" kind="locomotive" name="Siemens ACS-64" traction="electric, 25/12.5/12 kV AC">
+    <notes>2013-2018; 70 for Amtrak plus 15 for SEPTA. 5,000 kW continuous, 6,400 kW short-time; 320 kN starting,
+      282 kN at 64 km/h and 89 kN at 201 km/h continuous [W], so about 5,000 kW at the rail. HEP (1,000 kW) comes
+      from the traction converter, fed from the catenary, so it does not reduce traction power. Design speed 217 km/h.
+      127 mm cant deficiency (est).</notes>
+    <dimensions length_m="20.32" axles="4" frontal_area_m2="10.0"/>
+    <mass tare_t="97.8"/>
+    <speed max_kmh="201"/>
+    <traction rated_power_kw="5000" efficiency="1.0" max_tractive_effort_kn="320"
+              hep_from_prime_mover="false" hep_capacity_kw="1000"/>
+    <curving max_cant_deficiency_mm="127"/>
+    <appearance style="electric" body="#c9cdd2" stripe="#c8102e" accent="#1d3f8f"/>
+  </vehicle>
+  <vehicle id="SC44" kind="locomotive" name="Siemens Charger SC-44" traction="diesel-electric (AC motors)">
+    <notes>2016 onward, about 89 built (Amtrak state-supported routes; Brightline runs SCB-40s). Cummins QSK95,
+      3,300 kW (4,400 hp); 290 kN starting [W]. HEP is taken from the main engine (est; up to 1,000 kW).
+      Efficiency engine-to-rail 0.85 (est, AC drive). Mass about 120 t. 127 mm cant deficiency (est).</notes>
+    <dimensions length_m="21.79" axles="4" frontal_area_m2="10.0"/>
+    <mass tare_t="120"/>
+    <speed max_kmh="201"/>
+    <traction rated_power_kw="3300" efficiency="0.85" max_tractive_effort_kn="290"
+              hep_from_prime_mover="true" hep_capacity_kw="1000"/>
+    <curving max_cant_deficiency_mm="127"/>
+    <appearance style="charger" body="#c3c7cc" stripe="#1d3f8f" accent="#1c1e22"/>
+  </vehicle>
+  <vehicle id="MP40PH3C" kind="locomotive" name="MPI MP40PH-3C" traction="diesel-electric (DC motors)">
+    <notes>2007-2014; 67 for GO Transit and 3 for Sounder [W][TT]. EMD 16-710G3B-T2, 3,000 kW (4,000 hp).
+      HEP comes from a separate Caterpillar C27 generator set [TT], so it does not reduce traction power.
+      Tractive effort 380 kN (MPXpress family figure [W]). Mass 129-134 t [W]. Efficiency 0.82 (est).
+      76 mm (3 in) cant deficiency (est).</notes>
+    <dimensions length_m="20.73" axles="4" frontal_area_m2="11.0"/>
+    <mass tare_t="131"/>
+    <speed max_kmh="150"/>
+    <traction rated_power_kw="3000" efficiency="0.82" max_tractive_effort_kn="380"
+              hep_from_prime_mover="false" hep_capacity_kw="560"/>
+    <curving max_cant_deficiency_mm="76"/>
+    <appearance style="mpi" body="#eef0ee" stripe="#1f6b3a" accent="#123d22"/>
+  </vehicle>
+
+  <vehicle id="P32ACDM" kind="locomotive" name="GE P32AC-DM Genesis (dual-mode)" traction="diesel-electric (AC motors); 750 V DC third rail">
+    <notes>About 1995-98; 49 built (18 Amtrak, 31 Metro-North) [W]. GE 7FDL-12, 2,390 kW (3,200 hp); 2,900 hp in HEP
+      mode [W]. Starting effort 275.8 kN (62,000 lbf) [W]. 177 km/h on diesel; 97 km/h on third rail, Grand Central
+      tunnels only, about 10 min thermal limit [W] (only diesel running is modelled). HEP from the prime mover; 800 kW
+      capacity (est). Efficiency 0.85 (est, AC drive). 127 mm cant deficiency (est).</notes>
+    <dimensions length_m="21.03" axles="4" frontal_area_m2="10.5"/>
+    <mass tare_t="124.5"/>
+    <speed max_kmh="177"/>
+    <traction rated_power_kw="2390" hep_mode_power_kw="2163" efficiency="0.85" max_tractive_effort_kn="276"
+              hep_from_prime_mover="true" hep_capacity_kw="800"/>
+    <curving max_cant_deficiency_mm="127"/>
+    <appearance style="genesis" body="#c9cdd2" stripe="#c8102e" accent="#1d3f8f"/>
+  </vehicle>
+  <vehicle id="P32-8BWH" kind="locomotive" name="GE Dash 8-32BWH (P32-8BWH)" traction="diesel-electric (DC motors)">
+    <notes>1990-91; 20 built (Amtrak 500-519; two more for Caltrans) [W]. GE 7FDL-12, 2,390 kW (3,200 hp); in HEP mode
+      the engine is held at 900 rpm, giving 2,700 hp for traction with no HEP load and 1,685 hp at full 800 kW HEP [W].
+      Continuous effort 171 kN at 42 km/h [W]; starting effort about 300 kN (est). 166 km/h [W]. Efficiency 0.82 (est).
+      102 mm cant deficiency (est).</notes>
+    <dimensions length_m="20.22" axles="4" frontal_area_m2="11.0"/>
+    <mass tare_t="124.7"/>
+    <speed max_kmh="166"/>
+    <traction rated_power_kw="2390" hep_mode_power_kw="2013" efficiency="0.82" max_tractive_effort_kn="300"
+              hep_from_prime_mover="true" hep_capacity_kw="800"/>
+    <curving max_cant_deficiency_mm="102"/>
+    <appearance style="dash8" body="#c9cdd2" stripe="#c8102e" accent="#1d3f8f"/>
+  </vehicle>
+  <vehicle id="LRCloco" kind="locomotive" name="Bombardier/MLW LRC locomotive" traction="diesel-electric (DC motors)">
+    <notes>1980-84; 31 built (21 LRC-2, 10 LRC-3) for VIA Rail; last withdrawn in December 2001 [W]. ALCO 16-251F,
+      2,800 kW (3,750 bhp); about 2.0-2.76 MW for traction depending on HEP load [W]. HEP from two engine-driven
+      alternators, 480 V [W]; capacity about 500 kW (est). Starting effort about 280 kN (est, 25 % adhesion).
+      153 km/h [W]. Efficiency 0.82 (est). The locomotive did not tilt; 102 mm cant deficiency (est).</notes>
+    <dimensions length_m="19.41" axles="4" frontal_area_m2="9.0"/>
+    <mass tare_t="113"/>
+    <speed max_kmh="153"/>
+    <traction rated_power_kw="2800" hep_mode_power_kw="2760" efficiency="0.82" max_tractive_effort_kn="280"
+              hep_from_prime_mover="true" hep_capacity_kw="500"/>
+    <curving max_cant_deficiency_mm="102"/>
+    <appearance style="lrc" body="#c9ccd0" stripe="#f2c200" accent="#1b2a5a"/>
+  </vehicle>
+  <vehicle id="F40PH2D" kind="locomotive" name="EMD F40PH-2D (VIA Rail)" traction="diesel-electric (DC motors)">
+    <notes>1987-89; 59 built for VIA (6400-6458) [W][VIA]. EMD 16-645E3, 2,240 kW (3,000 hp) [W]. Rebuilt 2007-12
+      with a separate HEP generator set (500 kW [VIA]), so HEP does not reduce traction power; a second rebuild of 39
+      units began in 2024 [W]. 117.9 t [VIA]. Starting effort 289 kN, continuous 170 kN at 26 km/h (generic F40PH-2
+      sheet [DS]). 153 km/h (some units limited to 145) [VIA]. Efficiency 0.82 (est). 76 mm cant deficiency (est).
+      (VIA's units are F40PH-2D; "F40PH-3" is a Metra designation [W].)</notes>
+    <dimensions length_m="17.12" axles="4" frontal_area_m2="10.5"/>
+    <mass tare_t="117.9"/>
+    <speed max_kmh="153"/>
+    <traction rated_power_kw="2240" efficiency="0.82" max_tractive_effort_kn="289"
+              hep_from_prime_mover="false" hep_capacity_kw="500"/>
+    <curving max_cant_deficiency_mm="76"/>
+    <appearance style="f40" body="#c5c8cc" stripe="#f2c200" accent="#1b2a5a"/>
+  </vehicle>
+  <vehicle id="F59PH" kind="locomotive" name="EMD F59PH (GO Transit)" traction="diesel-electric (DC motors)">
+    <notes>1988-94; 49 for GO Transit (520-568) of 72 F59PH built; mostly retired by GO in 2009-10 and sold [TT][W].
+      EMD 12-710, 2,240 kW (3,000 hp) [TT][W]. Separate HEP generator set of 675 hp [TT] (about 500 kW, est), so HEP
+      does not reduce traction power. 134 km/h [TT]. Mass about 120 t and starting effort about 290 kN (est).
+      Efficiency 0.82 (est). 76 mm cant deficiency (est).</notes>
+    <dimensions length_m="17.73" axles="4" frontal_area_m2="10.5"/>
+    <mass tare_t="120"/>
+    <speed max_kmh="134"/>
+    <traction rated_power_kw="2240" efficiency="0.82" max_tractive_effort_kn="290"
+              hep_from_prime_mover="false" hep_capacity_kw="500"/>
+    <curving max_cant_deficiency_mm="76"/>
+    <appearance style="f59" body="#eef0ee" stripe="#1f6b3a" accent="#123d22"/>
+  </vehicle>
+
+  <!-- ======================================================================= coaches -->
+  <vehicle id="Amfleet1" kind="coach" name="Budd Amfleet I coach" level="single">
+    <notes>1975-77, 361 coaches [W]. 72 seats in short-distance layout (84 as built; 62 business) [W].
+      48-51 t [W]. 201 km/h. HEP load 50 kW (est). 127 mm cant deficiency (est; Amtrak asked FRA for 6 in [FR97]).</notes>
+    <dimensions length_m="26.01" axles="4" frontal_area_m2="10.0"/>
+    <mass tare_t="50"/>
+    <speed max_kmh="201"/>
+    <passengers seats="72" hep_kw="50"/>
+    <curving max_cant_deficiency_mm="127"/>
+    <appearance style="amfleet" body="#d3d7db" stripe="#1d3f8f" accent="#c8102e"/>
+  </vehicle>
+  <vehicle id="Superliner1" kind="coach" name="Superliner I coach" level="bi-level">
+    <notes>1979 onward, 102 coaches plus 48 coach-baggage cars [W]. 74 seats (62 upper, 12 lower) [W]. 71.2 t [W].
+      161 km/h (100 mph) [W]. HEP load 60 kW (est). 102 mm (4 in) cant deficiency (Amtrak 1997 request [FR97]).</notes>
+    <dimensions length_m="25.91" axles="4" frontal_area_m2="13.5"/>
+    <mass tare_t="71.2"/>
+    <speed max_kmh="161"/>
+    <passengers seats="74" hep_kw="60"/>
+    <curving max_cant_deficiency_mm="102"/>
+    <appearance style="superliner" body="#d3d7db" stripe="#1d3f8f" accent="#c8102e"/>
+  </vehicle>
+  <vehicle id="BiLevel" kind="coach" name="Bombardier BiLevel coach" level="bi-level">
+    <notes>1976 onward (GO Transit and many US commuter agencies). 142 seats typical, 136-162 [W].
+      About 61 t (unverified). About 150 km/h (est). HEP load 35 kW (est). 76 mm cant deficiency (est).</notes>
+    <dimensions length_m="25.91" axles="4" frontal_area_m2="12.5"/>
+    <mass tare_t="61"/>
+    <speed max_kmh="150"/>
+    <passengers seats="142" hep_kw="35"/>
+    <curving max_cant_deficiency_mm="76"/>
+    <appearance style="bilevel" body="#f1f2f0" stripe="#1f6b3a" accent="#123d22"/>
+  </vehicle>
+  <vehicle id="Venture" kind="coach" name="Siemens Venture coach" level="single">
+    <notes>2018 onward (Brightline, Amtrak Midwest and California, VIA Rail). Up to 74 economy seats; 66 assumed
+      (Brightline Smart layout) [W]. 50.8 t [W]. 201 km/h [W]. HEP load 50 kW (est). 127 mm cant deficiency (est).
+      These are the coaches Siemens Chargers haul (Siemens builds no coach called "Charger").</notes>
+    <dimensions length_m="25.91" axles="4" frontal_area_m2="10.0"/>
+    <mass tare_t="50.8"/>
+    <speed max_kmh="201"/>
+    <passengers seats="66" hep_kw="50"/>
+    <curving max_cant_deficiency_mm="127"/>
+    <appearance style="venture" body="#c7cbd0" stripe="#1d3f8f" accent="#25292e"/>
+  </vehicle>
+  <vehicle id="LRCcoach" kind="coach" name="LRC coach (VIA Rail, economy)" level="single">
+    <notes>1980-84, Bombardier; 50 LRC-2 and 50 LRC-3 cars ordered; being replaced by Siemens Venture cars [W].
+      68 seats in economy (44 in business) [VIA]. 47.6 t [W]. Built for 201 km/h; in service limited to about 160 km/h
+      (est). Active tilt up to 8.5 degrees as built, often disabled and later removed in the 2007 refurbishment [W];
+      modelled without tilt at 102 mm cant deficiency (est). HEP load 50 kW (est).</notes>
+    <dimensions length_m="25.91" axles="4" frontal_area_m2="9.0"/>
+    <mass tare_t="47.6"/>
+    <speed max_kmh="160"/>
+    <passengers seats="68" hep_kw="50"/>
+    <curving max_cant_deficiency_mm="102"/>
+    <appearance style="lrccoach" body="#c9ccd0" stripe="#f2c200" accent="#1b2a5a"/>
+  </vehicle>
+  <vehicle id="HEP1coach" kind="coach" name="VIA HEP-1 stainless-steel coach (Budd)" level="single">
+    <notes>Built by Budd 1946-55, acquired by VIA in 1978 and converted to head-end power from the late 1980s [VIA].
+      HEP-1 long-distance coach (8100 series): 62 seats, 43 cars [VIA] (HEP-2 corridor coaches 4100-4125 have 68).
+      Length about 25.9 m, mass about 54 t, about 145 km/h, HEP load 50 kW, 76 mm cant deficiency (all est).</notes>
+    <dimensions length_m="25.9" axles="4" frontal_area_m2="10.0"/>
+    <mass tare_t="54"/>
+    <speed max_kmh="145"/>
+    <passengers seats="62" hep_kw="50"/>
+    <curving max_cant_deficiency_mm="76"/>
+    <appearance style="budd" body="#c8ccd0" stripe="#f2c200" accent="#1b2a5a"/>
+  </vehicle>
+  <vehicle id="Horizon" kind="coach" name="Amtrak Horizon coach (Bombardier)" level="single">
+    <notes>1988-90, Bombardier (Barre, VT); 104 built, 86 coaches [W]. 72 seats after retrofit (76-82 as built) [W].
+      201 km/h [W]. Mass about 50 t, HEP load 50 kW, 102 mm cant deficiency (est).</notes>
+    <dimensions length_m="25.91" axles="4" frontal_area_m2="10.0"/>
+    <mass tare_t="50"/>
+    <speed max_kmh="201"/>
+    <passengers seats="72" hep_kw="50"/>
+    <curving max_cant_deficiency_mm="102"/>
+    <appearance style="horizon" body="#cfd3d7" stripe="#1d3f8f" accent="#c8102e"/>
+  </vehicle>
+  <vehicle id="ViewlinerII" kind="coach" name="Amtrak Viewliner II sleeper" level="single">
+    <notes>2012-21, CAF USA; 25 sleepers of 130 Viewliner II cars [W]. No production Viewliner coach exists (three
+      prototypes in 1987-88 were sleepers and a diner) [W]. 28 berths (11 roomettes, 2 bedrooms, 1 accessible room) [W],
+      counted here as seats. 201 km/h [W]. Mass about 60 t, HEP load 70 kW, 127 mm cant deficiency (est).</notes>
+    <dimensions length_m="26.01" axles="4" frontal_area_m2="10.5"/>
+    <mass tare_t="60"/>
+    <speed max_kmh="201"/>
+    <passengers seats="28" hep_kw="70"/>
+    <curving max_cant_deficiency_mm="127"/>
+    <appearance style="viewliner" body="#d3d7db" stripe="#1d3f8f" accent="#c8102e"/>
+  </vehicle>
+</vehicles>

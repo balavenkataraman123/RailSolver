@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- railsim train definition: see CR400AF.xml for the meaning of each attribute. -->
+<train id="CaltrainKISS" category="commuter" name="Stadler KISS (Caltrain, 7-car bi-level EMU)">
+  <notes>
+    Approximate figures; check them before relying on the results. 25 kV bi-level EMU for the electrified
+    Caltrain corridor (San Francisco - San Jose), in service since 2024; 23 seven-car sets ordered (Railway Age).
+    Power 7,000 kW per 7-car set (later Caltrain figure; a 2016 brochure for the 6-car design says 6,000 kW).
+    Car length about 25-26 m (Wikipedia, generic KISS). Not found in sources, so estimated: mass (about 420 t,
+    heavier than European KISS sets because of the FRA alternative crashworthiness design), about 667 seats,
+    400 kN starting effort, Davis coefficients (bi-level EMU), 102 mm (4 in) cant deficiency.
+    Designed for 110 mph (177 km/h); Caltrain runs at 79 mph (127 km/h).
+  </notes>
+  <consist cars="7" length_m="185" seats="667"/>
+  <mass tare_t="420" payload_t="53" rotational_factor="1.08"/>
+  <speed max_operating_kmh="127" max_design_kmh="177"/>
+  <traction power_kw="7000" max_tractive_effort_kn="400"/>
+  <braking service_decel_ms2="0.8"/>
+  <resistance a_kn="4.5" b_kn_per_kmh="0.03" c_kn_per_kmh2="0.0009"/>
+  <curving max_cant_deficiency_mm="102" tilting="false"/>
+  <limits max_grade_percent="4.0"/>
+  <appearance style="emu" level="bi" nose="flat" body="#eef0f2" stripe="#c8102e" accent="#3a3f46"/>
+</train>

@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>railsim — consist maker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style>
+  #app { flex: 1; min-height: 0; display: grid; grid-template-columns: 400px 1fr; }
+  #left { overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 10px 12px 30px; }
+  #main { overflow-y: auto; padding: 12px 16px 40px; background: #f3f5f7; }
+  .vcard { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; margin: 5px 0; }
+  .vcard .top { display: flex; align-items: center; gap: 8px; }
+  .vcard .top .nm { flex: 1; font-weight: 600; font-size: 12.5px; }
+  .vcard .sp { color: var(--ink3); font-size: 11.5px; margin-top: 2px; }
+  .vcard details { font-size: 11.5px; color: var(--ink2); margin-top: 3px; }
+  .vcard details summary { cursor: pointer; color: var(--ink3); }
+  .vcard .thumbwrap { margin-top: 4px; }
+  .strip { overflow-x: auto; padding: 8px 0 4px; background: linear-gradient(#fff 85%, #e9ecef 85%); border-radius: 6px; }
+  .strip .veh { display: inline-block; text-align: center; cursor: pointer; border-radius: 4px; padding: 2px; }
+  .strip .veh:hover { background: #e7f5ff; }
+  .strip .veh .lbl { font-size: 10px; color: var(--ink3); }
+  .vlist td .x { font-size: 14px; }
+  .vlist button.small { padding: 0 6px; }
+  .presets button { font-size: 12px; }
+  #saved .tcard { cursor: default; }
+</style>
+</head>
+<body>
+<div id="app">
+<aside id="left">
+  <h1>Consist maker</h1>
+  <div class="hint">Build a locomotive-hauled train from real North American vehicles. Add vehicles from the catalog;
+    the train's mass, power, resistance and top speed are worked out from them. Saved consists appear on the
+    <a href="trains.html">Trains &amp; simulation</a> page.</div>
+  <h2>Locomotives</h2><div id="locos"></div>
+  <h2>Coaches</h2><div id="coaches"></div>
+  <div class="hint" style="margin-top:10px">Catalog data: trains/vehicles/*.xml (sources and estimates are listed in each vehicle's notes).</div>
+</aside>
+<main id="main">
+  <div class="panel">
+    <div class="row" style="justify-content:space-between">
+      <div class="row"><b>Name</b><input id="cName" type="text" style="width:300px" placeholder="e.g. Northeast Regional"></div>
+      <div class="row presets"><span class="hint">Examples:</span><span id="presets"></span></div>
+    </div>
+    <div class="strip" id="strip"></div>
+    <div class="hint" id="stripHint">Click a vehicle in the catalog to add it to the end of the train. Click a vehicle in the drawing to turn it around.</div>
+  </div>
+  <div class="two" style="display:grid;grid-template-columns:minmax(380px,1fr) minmax(380px,1fr);gap:12px">
+    <div class="panel">
+      <div class="ctitle" style="font-weight:600">Vehicles, front to back</div>
+      <div id="vlist"></div>
+    </div>
+    <div class="panel">
+      <div style="font-weight:600">Train parameters</div>
+      <div class="hint">Worked out from the vehicles. Adjust a derived value on the Trains &amp; simulation page, after saving.</div>
+      <div id="derived"></div>
+      <div id="warns"></div>
+    </div>
+  </div>
+  <div class="panel">
+    <div style="font-weight:600">Loading and braking</div>
+    <div class="grid2" style="max-width:640px;margin-top:4px">
+      <label>Share of seats occupied (all consists)<input type="number" step="0.05" min="0" max="2" data-setting="load_factor"></label>
+      <label>Mass per passenger with luggage, kg (all consists)<input type="number" step="1" data-setting="passenger_mass_kg"></label>
+      <label>Service braking, m/s² (this consist)<input type="number" step="0.05" id="cDecel" placeholder="default"></label>
+      <label>Default service braking for consists, m/s²<input type="number" step="0.05" data-setting="consist_decel_ms2"></label>
+    </div>
+  </div>
+  <div class="panel">
+    <div style="font-weight:600">Tractive effort and resistance</div>
+    <div class="hint">The gap between the effort and the resistance curves is what accelerates the train; where they meet is the top speed on level track.</div>
+    <div style="position:relative;height:240px"><canvas id="cPerf"></canvas></div>
+  </div>
+  <div class="panel">
+    <div class="row" style="justify-content:space-between"><div style="font-weight:600">Saved consists (general.xml)</div>
+      <div class="row"><button id="newBtn">New consist</button><button id="saveBtn" class="primary">Save consist</button></div></div>
+    <div class="cards" id="saved" style="margin-top:6px"></div>
+  </div>
+</main>
+</div>
+
+<script>
+'use strict';
+let CATALOG = [], byId = {};
+let cur = { id: null, name: '', vehicles: [], service_decel_ms2: null };
+let derived = null, perfChart = null;
+
+const PRESETS = [
+  ['Northeast Regional', ['ACS64', ...Array(8).fill('Amfleet1')]],
+  ['Long distance', ['P42DC', 'P42DC', ...Array(8).fill('Superliner1')]],
+  ['Midwest push-pull', ['SC44', ...Array(4).fill('Venture'), { ref: 'SC44', reversed: true }]],
+  ['GO train', ['MP40PH3C', ...Array(12).fill('BiLevel')]],
+  ['VIA Corridor (LRC)', ['F40PH2D', ...Array(5).fill('LRCcoach')]],
+  ['VIA long distance', ['F40PH2D', 'F40PH2D', ...Array(8).fill('HEP1coach')]],
+  ['Empire Service', ['P32ACDM', ...Array(5).fill('Horizon')]],
+  ['Eastern sleeper train', ['P42DC', 'P42DC', ...Array(5).fill('Amfleet1'), ...Array(3).fill('ViewlinerII')]],
+];
+
+function specLine(v) {
+  return v.kind === 'locomotive'
+    ? `${fmtNum(v.rated_power_kw)} kW · ${fmtNum(v.max_tractive_effort_kn)} kN · ${fmtNum(v.tare_t, 1)} t · ${fmtNum(v.max_kmh)} km/h · ${esc(v.traction)}`
+    : `${v.seats} seats · ${fmtNum(v.tare_t, 1)} t · ${fmtNum(v.length_m, 1)} m · ${fmtNum(v.max_kmh)} km/h${v.level ? ' · ' + esc(v.level) : ''}`;
+}
+function renderCatalog() {
+  ['locomotive', 'coach'].forEach(kind => {
+    $(kind === 'locomotive' ? 'locos' : 'coaches').innerHTML = CATALOG.filter(v => v.kind === kind).map(v => `
+      <div class="vcard"><div class="top"><span class="nm">${esc(v.name)}</span>
+        <button class="small" data-add="${esc(v.id)}">+ Add</button>${kind === 'locomotive' ? `<button class="small" data-addrear="${esc(v.id)}" title="Add at the back, facing backwards (push-pull)">+ Rear</button>` : ''}</div>
+        <div class="thumbwrap">${vehicleSVG(v.appearance, 30)}</div>
+        <div class="sp">${specLine(v)}</div>
+        <details><summary>notes and sources</summary>${esc(v.notes)}</details></div>`).join('');
+  });
+  document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addVehicle(b.dataset.add, false));
+  document.querySelectorAll('[data-addrear]').forEach(b => b.onclick = () => addVehicle(b.dataset.addrear, true));
+}
+
+function addVehicle(ref, rear) {
+  cur.vehicles.push({ ref, reversed: !!rear });
+  update();
+}
+
+function renderStrip() {
+  if (!cur.vehicles.length) { $('strip').innerHTML = '<div class="hint" style="padding:16px">Empty: add a locomotive and some coaches.</div>'; return; }
+  $('strip').innerHTML = `<div style="white-space:nowrap">${cur.vehicles.map((v, i) => {
+    const c = byId[v.ref];
+    return `<div class="veh" data-i="${i}" title="${esc(c.name)}: click to turn around">${trainSVG({ appearance: { vehicles: [{ ...c.appearance, reversed: v.reversed }] } }, { maxCars: 0, height: 44 })}<div class="lbl">${i + 1}</div></div>`;
+  }).join('')}</div>`;
+  document.querySelectorAll('#strip .veh').forEach(d => d.onclick = () => { const v = cur.vehicles[+d.dataset.i]; v.reversed = !v.reversed; update(); });
+}
+
+function renderList() {
+  const rows = derived?.breakdown?.rows || [];
+  $('vlist').innerHTML = cur.vehicles.length ? `<table class="data vlist"><tr><th>#</th><th>Vehicle</th><th class="num">t</th><th class="num">m</th><th class="num">Seats</th><th class="num">kW at rail</th><th class="num" title="Running resistance at 100 mph (161 km/h)">kN @161</th><th></th></tr>` +
+    cur.vehicles.map((v, i) => { const c = byId[v.ref], r = rows[i] || {};
+      return `<tr><td>${i + 1}</td><td>${esc(c.name)}${v.reversed ? ' <span class="hint">(reversed)</span>' : ''}${i === 0 ? ' <span class="hint">· leading</span>' : ''}</td>
+        <td class="num">${fmtNum(c.tare_t, 1)}</td><td class="num">${fmtNum(c.length_m, 1)}</td><td class="num">${c.seats || ''}</td>
+        <td class="num">${r.rail_power_kw ? fmtNum(r.rail_power_kw) : ''}</td><td class="num">${r.davis_kn_at_100mph ?? ''}</td>
+        <td style="white-space:nowrap"><button class="small" data-up="${i}" title="Move forward" ${i ? '' : 'disabled'}>↑</button><button class="small" data-dn="${i}" title="Move back" ${i < cur.vehicles.length - 1 ? '' : 'disabled'}>↓</button><button class="small" data-dup="${i}" title="Duplicate">⧉</button><button class="x" data-rm="${i}" title="Remove">✕</button></td></tr>`; }).join('') + '</table>'
+    : '<div class="hint">No vehicles yet.</div>';
+  const swap = (a, b) => { [cur.vehicles[a], cur.vehicles[b]] = [cur.vehicles[b], cur.vehicles[a]]; update(); };
+  document.querySelectorAll('[data-up]').forEach(b => b.onclick = () => swap(+b.dataset.up, +b.dataset.up - 1));
+  document.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => swap(+b.dataset.dn, +b.dataset.dn + 1));
+  document.querySelectorAll('[data-dup]').forEach(b => b.onclick = () => { cur.vehicles.splice(+b.dataset.dup + 1, 0, { ...cur.vehicles[+b.dataset.dup] }); update(); });
+  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { cur.vehicles.splice(+b.dataset.rm, 1); update(); });
+}
+
+function renderDerived() {
+  if (!derived) { $('derived').innerHTML = ''; return; }
+  if (derived.error) { $('derived').innerHTML = `<div class="warn">${esc(derived.error)}</div>`; $('warns').innerHTML = ''; return; }
+  const t = derived.train, b = derived.breakdown;
+  const tile = (v, l) => `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  $('derived').innerHTML = `<div class="tiles" style="margin-top:6px">` +
+    tile(fmtNum(t.max_operating_kmh) + ' km/h', `top speed (set by ${esc(b.limited_by)})`) +
+    tile(fmtNum(t.power_kw) + ' kW', `power at the rail (${t.power_source})`) + tile(fmtNum(t.max_tractive_effort_kn) + ' kN', 'starting tractive effort') +
+    tile(fmtNum(t.tare_t + t.payload_t) + ' t', `loaded (${fmtNum(t.payload_t, 1)} t payload)`) + tile(fmtNum(t.length_m) + ' m', `${t.cars} vehicles`) +
+    tile(fmtNum(t.seats), 'seats') + tile(fmtNum(b.power_to_weight_kw_t, 1), 'kW per tonne') +
+    tile(fmtNum(balancingSpeed(t)) + ' km/h', 'balancing speed, level') + tile(fmtNum(t.max_cant_deficiency_mm) + ' mm', 'cant deficiency') +
+    tile(fmtNum(b.hep_load_kw) + ' kW', `head-end power load${b.hep_capacity_kw ? ' (of ' + fmtNum(b.hep_capacity_kw) + ')' : ''}`) +
+    `</div><div class="hint" style="margin-top:6px">Davis resistance: A ${t.davis_a_kn.toFixed(2)} kN · B ${t.davis_b_kn_per_kmh.toFixed(4)} kN per km/h · C ${t.davis_c_kn_per_kmh2.toFixed(6)} kN per (km/h)² · rotating-mass factor ${t.rotational_factor.toFixed(3)} · braking ${t.service_decel_ms2} m/s²` +
+    (t.power_source === 'diesel' ? ` · diesel: ${Math.round(t.transmission_efficiency * 100)}% engine-to-wheel, ${fmtNum(t.sfc_g_per_kwh)} g/kWh, ${fmtNum(t.hep_kw)} kW head-end power (fuel is reported in litres)` : '') + `</div>`;
+  $('warns').innerHTML = b.warnings.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
+}
+
+function drawPerf() {
+  if (perfChart) { perfChart.destroy(); perfChart = null; }
+  if (!derived || derived.error) return;
+  const t = derived.train, top = t.max_operating_kmh + 30, vs = [];
+  for (let v = 0; v <= top; v += 2) vs.push(v);
+  perfChart = new Chart($('cPerf'), { type: 'line', data: { datasets: [
+      { label: 'Max tractive effort', data: vs.map(v => ({ x: v, y: teAt(t, v) })), borderColor: '#257de0', borderWidth: 2, pointRadius: 0 },
+      { label: 'Resistance, level track', data: vs.map(v => ({ x: v, y: resAt(t, v) })), borderColor: '#495057', borderWidth: 1.5, pointRadius: 0 },
+      { label: 'Resistance on a 1% grade', data: vs.map(v => ({ x: v, y: resAt(t, v) + (t.tare_t + t.payload_t) * 9.80665 * 0.01 })), borderColor: '#495057', borderWidth: 1.2, borderDash: [5, 4], pointRadius: 0 },
+    ] },
+    options: { animation: false, responsive: true, maintainAspectRatio: false, parsing: false, interaction: { mode: 'index', intersect: false },
+      scales: { x: { type: 'linear', min: 0, max: top, title: { display: true, text: 'km/h' }, grid: { color: '#eef0f2' } },
+                y: { min: 0, title: { display: true, text: 'kN' }, grid: { color: '#eef0f2' } } },
+      plugins: { legend: { labels: { boxWidth: 12, boxHeight: 2, font: { size: 11 } } }, tooltip: { callbacks: { title: it => `${it[0].parsed.x} km/h`, label: it => `${it.dataset.label}: ${it.parsed.y.toFixed(0)} kN` } } } } });
+}
+
+let seq = 0;
+async function update() {
+  renderStrip(); renderList();
+  if (!cur.vehicles.length) { derived = null; renderDerived(); drawPerf(); return; }
+  const my = ++seq;
+  try {
+    const r = await post('/api/consist/derive', 'Working out the consist', { ...cur, name: cur.name || 'Consist' });
+    if (my !== seq) return;
+    derived = r;
+  } catch (e) { if (my !== seq) return; derived = { error: e.message.replace(/^Working out the consist: /, '') }; }
+  renderList(); renderDerived(); drawPerf();
+}
+
+function renderSaved() {
+  const list = GENERAL.consists;
+  $('saved').innerHTML = list.length ? '' : '<div class="hint">None saved yet.</div>';
+  list.forEach(c => {
+    const d = document.createElement('div');
+    d.className = 'tcard' + (c.id === cur.id ? ' sel' : '');
+    const app = { vehicles: c.vehicles.filter(v => byId[v.ref]).map(v => ({ ...byId[v.ref].appearance, reversed: v.reversed })) };
+    d.innerHTML = `<div class="thumbwrap">${trainSVG({ appearance: app }, { maxCars: 5, height: 30 })}</div><div class="nm">${esc(c.name)}</div>
+      <div class="sp">${c.vehicles.length} vehicles</div><div class="row"><button class="small" data-act="edit">Edit</button><button class="small" data-act="copy">Copy</button><button class="small danger" data-act="del">Delete</button></div>`;
+    d.querySelector('[data-act=edit]').onclick = () => load(c);
+    d.querySelector('[data-act=copy]').onclick = () => { load(c); cur.id = null; cur.name = c.name + ' (copy)'; $('cName').value = cur.name; renderSaved(); };
+    d.querySelector('[data-act=del]').onclick = async () => {
+      if (!confirm(`Delete the consist "${c.name}" from general.xml?`)) return;
+      await saveGeneral({ consists: GENERAL.consists.filter(x => x.id !== c.id), overrides: { [`consist:${c.id}`]: {} } }, 'consist deleted');
+      if (cur.id === c.id) cur.id = null;
+      renderSaved();
+    };
+    $('saved').appendChild(d);
+  });
+}
+
+function load(c) {
+  cur = { id: c.id, name: c.name, vehicles: c.vehicles.map(v => ({ ...v })), service_decel_ms2: c.service_decel_ms2 ?? null };
+  $('cName').value = cur.name; $('cDecel').value = cur.service_decel_ms2 ?? '';
+  renderSaved(); update();
+  window.scrollTo(0, 0);
+}
+
+async function save() {
+  if (!cur.vehicles.length) { alert('Add some vehicles first.'); return; }
+  if (derived?.error) { alert(derived.error); return; }
+  cur.name = $('cName').value.trim() || 'Consist';
+  const others = GENERAL.consists.filter(x => x.id !== cur.id);
+  if (!cur.id) cur.id = uniqueId(cur.name, GENERAL.consists.map(x => x.id));
+  const rec = { id: cur.id, name: cur.name, vehicles: cur.vehicles, ...(cur.service_decel_ms2 ? { service_decel_ms2: cur.service_decel_ms2 } : {}) };
+  const idx = GENERAL.consists.findIndex(x => x.id === cur.id);
+  const list = idx >= 0 ? GENERAL.consists.map(x => x.id === cur.id ? rec : x) : [...others, rec];
+  try { await saveGeneral({ consists: list }, `saved "${cur.name}" to general.xml`); renderSaved(); }
+  catch (e) { alert(e.message); }
+}
+
+(async () => {
+  navBar('consist.html');
+  try { await loadGeneral(); CATALOG = await api('/api/vehicles', 'Loading the vehicle catalog'); }
+  catch (e) { $('locos').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  CATALOG.forEach(v => { byId[v.id] = v; });
+  bindSettings();
+  document.addEventListener('setting', () => update());
+  renderCatalog();
+  $('presets').innerHTML = PRESETS.filter(([, vs]) => vs.every(v => byId[v.ref || v])).map(([n], i) => `<button class="small" data-p="${i}">${esc(n)}</button>`).join(' ');
+  document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
+    const [n, vs] = PRESETS[+b.dataset.p];
+    cur = { id: null, name: n, vehicles: vs.map(v => typeof v === 'string' ? { ref: v, reversed: false } : { ...v }), service_decel_ms2: null };
+    $('cName').value = n; $('cDecel').value = ''; renderSaved(); update();
+  });
+  $('cName').oninput = () => { cur.name = $('cName').value; };
+  $('cDecel').onchange = () => { cur.service_decel_ms2 = $('cDecel').value === '' ? null : +$('cDecel').value; update(); };
+  $('newBtn').onclick = () => { cur = { id: null, name: '', vehicles: [], service_decel_ms2: null }; $('cName').value = ''; $('cDecel').value = ''; renderSaved(); update(); };
+  $('saveBtn').onclick = save;
+  renderSaved();
+  if (GENERAL.consists.length) load(GENERAL.consists[0]); else update();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- railsim train definition: see CR400AF.xml for the meaning of each attribute. -->
+<train id="SilverlinerV" category="commuter" name="Hyundai Rotem Silverliner V (SEPTA, 6 cars)">
+  <notes>
+    Approximate figures; check them before relying on the results. Single-level EMU in married pairs and singles,
+    in service on SEPTA Regional Rail since 2010; modelled as three married pairs (6 cars).
+    From Wikipedia: car length 25.91 m, 66.5 t per car (146,600 lb), 109 seats per married-pair car,
+    110 mph (177 km/h) design and 100 mph (161 km/h) operating speed, Mitsubishi IGBT-VVVF drive with AC motors,
+    acceleration about 3 mph/s (1.34 m/s2) up to 30 mph. Estimated: power (about 1,000 kW per car; no published
+    rating found), starting effort from the quoted acceleration, Davis coefficients, 102 mm cant deficiency.
+  </notes>
+  <consist cars="6" length_m="155.5" seats="654"/>
+  <mass tare_t="399" payload_t="52" rotational_factor="1.08"/>
+  <speed max_operating_kmh="161" max_design_kmh="177"/>
+  <traction power_kw="6000" max_tractive_effort_kn="650"/>
+  <braking service_decel_ms2="0.9"/>
+  <resistance a_kn="4.0" b_kn_per_kmh="0.035" c_kn_per_kmh2="0.001"/>
+  <curving max_cant_deficiency_mm="102" tilting="false"/>
+  <limits max_grade_percent="4.0"/>
+  <appearance style="emu" level="single" nose="flat" body="#d0d4d8" stripe="#c8102e" accent="#1d3f8f"/>
+</train>

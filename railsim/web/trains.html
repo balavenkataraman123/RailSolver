@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>railsim — trains &amp; simulation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style>
+  #app { flex: 1; min-height: 0; display: grid; grid-template-columns: 430px 1fr; }
+  #left { overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 10px 12px 30px; }
+  #main { overflow-y: auto; padding: 12px 16px 40px; background: #f3f5f7; }
+  #left h3 { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; margin: 12px 0 5px; }
+  #left h3 a { font-size: 12px; font-weight: 400; }
+  #map { height: 320px; border-radius: 8px; border: 1px solid var(--line); }
+  .chartbox { position: relative; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 1400px) { .two { grid-template-columns: 1fr; } }
+  .ctitle { font-weight: 600; font-size: 12.5px; margin: 0 0 2px; }
+  .csub { color: var(--ink3); font-size: 11.5px; margin: 0 0 4px; }
+  #readout { position: sticky; top: -12px; z-index: 500; background: #fffffff2; border: 1px solid var(--line); border-radius: 6px;
+             padding: 4px 9px; font-size: 12px; font-variant-numeric: tabular-nums; min-height: 26px; margin-bottom: 8px; }
+  .regbar { display: flex; height: 22px; border-radius: 4px; overflow: hidden; gap: 2px; background: #fff; }
+  .regbar div { height: 100%; }
+  .reglegend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; margin-top: 5px; }
+  .detailhead { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .detailhead .big { overflow-x: auto; max-width: 100%; padding-bottom: 2px; }
+  .detailhead h2 { margin: 0; color: var(--ink); text-transform: none; letter-spacing: 0; font-size: 17px; }
+  details.notes { font-size: 12px; color: var(--ink2); margin: 4px 0 8px; }
+  details.notes summary { cursor: pointer; color: var(--ink3); }
+  .empty { padding: 60px 20px; text-align: center; color: var(--ink3); font-size: 14px; }
+  .legend-speed { background: #fff; padding: 5px 8px; border-radius: 5px; font-size: 11px; box-shadow: 0 1px 4px #0003; }
+  .legend-speed .bar { width: 160px; height: 10px; background: linear-gradient(90deg,#5e3c99,#2b83ba,#abdda4,#fdae61,#d7191c); }
+  .busy { color: var(--accent); font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="app">
+<aside id="left">
+  <h1>Trains &amp; simulation</h1>
+  <div class="panel" id="corridorBox"><div class="hint">Loading…</div></div>
+
+  <h2>Pick trains</h2>
+  <div class="hint">Click a train to add it to the comparison (up to 6); click it again to remove it.
+    The highlighted one is shown in detail and in the parameter editor below.</div>
+  <h3>High-speed trainsets</h3><div class="cards" id="cards-hsr"></div>
+  <h3>Commuter multiple units</h3><div class="cards" id="cards-commuter"></div>
+  <h3>Consists <a href="consist.html">+ make a consist</a></h3><div class="cards" id="cards-consist"></div>
+  <h3>Custom trains <a href="custom.html">+ make a custom train</a></h3><div class="cards" id="cards-custom"></div>
+
+  <h2>Simulation</h2>
+  <div class="row"><label><input type="checkbox" data-setting="use_design_speed"> Run at design (not operating) top speed</label></div>
+  <div class="row"><label title="Simulate again whenever a parameter or the selection changes"><input type="checkbox" id="autoSim" checked> Re-simulate after every change</label></div>
+  <div class="row">
+    <button id="simBtn" class="primary">Simulate</button>
+    <button id="cancelBtn" class="danger" style="display:none">Cancel</button>
+    <span id="busy" class="busy"></span>
+  </div>
+  <div id="log" class="log"></div>
+
+  <h2 id="paramTitle">Parameters</h2>
+  <div id="paramBox"></div>
+</aside>
+
+<main id="main">
+  <div id="empty" class="empty">Pick one or more trains, then press <b>Simulate</b>.</div>
+  <div id="results" style="display:none">
+    <div class="panel"><div class="ctitle">Comparison</div><div class="csub">Click a row to show that train in detail.</div><div id="compare"></div></div>
+    <div class="panel">
+      <div class="detailhead"><div class="big" id="bigThumb"></div><div><h2 id="detailName"></h2><div class="hint" id="detailSub"></div></div></div>
+      <div class="tiles" id="tiles"></div>
+      <div id="warnings"></div>
+    </div>
+    <div id="readout"><span class="hint">Hover over a distance chart to read values here and see the spot on the map.</span></div>
+    <div class="panel"><div id="map"></div></div>
+    <div class="panel">
+      <div class="ctitle">Speed along the line</div>
+      <div class="csub">Solid: each train's speed. Dashed: the speed limit of the train shown in detail (train top speed, line speed and curves, held until the rear clears).</div>
+      <div class="chartbox" style="height:280px"><canvas id="cSpeed"></canvas></div>
+    </div>
+    <div class="panel">
+      <div class="ctitle">Elevation</div>
+      <div class="chartbox" style="height:130px"><canvas id="cElev"></canvas></div>
+    </div>
+    <div class="two">
+      <div class="panel">
+        <div class="ctitle" id="powerTitle">Power at the wheel</div>
+        <div class="csub">Positive: traction. Negative: braking power (no regeneration credited in energy).</div>
+        <div class="chartbox" style="height:200px"><canvas id="cPower"></canvas></div>
+      </div>
+      <div class="panel">
+        <div id="energyWrap"><div class="ctitle">Electric trains: traction energy</div>
+          <div class="csub">Cumulative kWh of work at the wheel along the line.</div>
+          <div class="chartbox" style="height:200px"><canvas id="cEnergy"></canvas></div></div>
+        <div id="fuelWrap"><div class="ctitle">Diesel trains: fuel used</div>
+          <div class="csub">Cumulative litres along the line: traction through the engine-to-wheel efficiency, plus head-end power for the coaches (which also burns fuel at stops).</div>
+          <div class="chartbox" style="height:200px"><canvas id="cFuel"></canvas></div></div>
+      </div>
+    </div>
+    <div class="two">
+      <div class="panel">
+        <div class="ctitle">Time–distance</div>
+        <div class="csub">Where each train is after a given time; flat steps are station stops.</div>
+        <div class="chartbox" style="height:260px"><canvas id="cTD"></canvas></div>
+      </div>
+      <div class="panel">
+        <div class="ctitle" id="perfTitle">Tractive effort and resistance</div>
+        <div class="csub" id="perfSub"></div>
+        <div class="chartbox" style="height:260px"><canvas id="cPerf"></canvas></div>
+      </div>
+    </div>
+    <div class="two">
+      <div class="panel"><div class="ctitle">How the time is spent</div><div class="csub" id="regSub"></div><div id="regimes"></div></div>
+      <div class="panel"><div class="ctitle">Timetable</div><div class="csub">Arrival (departure at the origin), h:mm:ss from the start.</div><div id="timetable"></div></div>
+    </div>
+    <div class="panel"><div class="ctitle">Most restrictive curves</div><div class="csub" id="restrSub"></div><div id="restr"></div></div>
+  </div>
+</main>
+</div>
+
+<script>
+'use strict';
+let BUILTIN = [], CHOICES = new Map();      // key -> {key, kind, category, base, family, variant}
+let selected = [], active = null, colorOf = getJSON('railsim.colors') || {};
+let lastResult = null, route = null;
+const MAX_SEL = 6;
+
+// ---------------------------------------------------------------- trains available
+async function loadChoices() {
+  CHOICES = new Map();
+  BUILTIN.filter(t => !t.error).forEach(t => CHOICES.set(t.key, { key: t.key, kind: 'builtin', category: t.category, base: t, family: t.family || t.id, variant: t.variant }));
+  await Promise.all(GENERAL.consists.map(async c => {
+    const key = `consist:${c.id}`;
+    try {
+      const { train, breakdown } = await post('/api/consist/derive', `Consist ${c.name}`, c);
+      CHOICES.set(key, { key, kind: 'consist', category: 'consist', base: train, family: key, warnings: breakdown.warnings });
+    } catch (e) { CHOICES.set(key, { key, kind: 'consist', category: 'consist', error: e.message, base: { name: c.name, id: c.id }, family: key }); }
+  }));
+  GENERAL.custom_trains.forEach(t => {
+    const key = `custom:${t.id}`;
+    CHOICES.set(key, { key, kind: 'custom', category: 'custom', base: t, family: key });
+  });
+  selected = selected.filter(k => CHOICES.has(k) && !CHOICES.get(k).error);
+  if (!CHOICES.has(active) || !selected.includes(active)) active = selected[0] || null;
+}
+
+const overridesOf = key => GENERAL.overrides[key] || {};
+function effective(key) {
+  const c = CHOICES.get(key);
+  return { ...c.base, ...overridesOf(key), key };
+}
+function colorFor(key) {
+  if (!colorOf[key]) {
+    const used = new Set(selected.filter(k => k !== key).map(k => colorOf[k]));
+    colorOf[key] = SERIES.find(c => !used.has(c)) || SERIES[0];
+    setJSON('railsim.colors', colorOf);
+  }
+  return colorOf[key];
+}
+
+function renderCards() {
+  const groups = { hsr: [], commuter: [], consist: [], custom: [] };
+  const families = new Map();
+  for (const c of CHOICES.values()) {
+    const g = groups[c.category] ? c.category : 'hsr';
+    if (!families.has(c.family)) { families.set(c.family, []); groups[g].push(c.family); }
+    families.get(c.family).push(c);
+  }
+  for (const [g, fams] of Object.entries(groups)) {
+    const box = $(`cards-${g}`);
+    if (!fams.length) {
+      box.innerHTML = `<div class="hint" style="grid-column:1/-1">${g === 'consist' ? 'No consists yet. Build one on the Consist maker page.' : g === 'custom' ? 'No custom trains yet. Make one on the Custom train page, or adjust a train here and save it as custom.' : 'None.'}</div>`;
+      continue;
+    }
+    box.innerHTML = '';
+    fams.forEach(f => {
+      const vs = families.get(f).sort((a, b) => (a.base.cars || 0) - (b.base.cars || 0));
+      const selV = vs.find(v => selected.includes(v.key));
+      const shown = selV || vs[0];
+      const t = effective(shown.key);
+      const d = document.createElement('div');
+      const isSel = vs.some(v => selected.includes(v.key));
+      d.className = `tcard ${isSel ? 'sel' : ''} ${vs.some(v => v.key === active) ? 'active' : ''}`;
+      if (selV) d.style.setProperty('--c', colorFor(selV.key));
+      const mod = vs.some(v => Object.keys(overridesOf(v.key)).length);
+      d.innerHTML = `<span class="chip"></span><div class="thumbwrap">${shown.error ? '' : trainSVG(t, { maxCars: 3, height: 30 })}</div>
+        <div class="nm">${esc(shown.variant ? t.name.replace(/\s*\(.*\)\s*$/, '') : t.name)}</div>` +
+        (shown.error ? `<div class="err" style="font-size:11px">${esc(shown.error)}</div>` :
+        `<div class="sp">${t.power_source === 'diesel' ? 'diesel · ' : ''}${fmtNum(t.max_operating_kmh)} km/h · ${fmtNum(t.power_kw / 1000, 1)} MW · ${fmtNum(t.length_m)} m${t.seats ? ' · ' + fmtNum(t.seats) + ' seats' : ''}</div>`) +
+        (vs.length > 1 ? `<div class="variants">${vs.map(v => `<button class="${selected.includes(v.key) ? 'sel' : ''}" data-k="${esc(v.key)}" style="${selected.includes(v.key) ? '--c:' + colorFor(v.key) : ''}">${esc(v.variant || v.base.id)}</button>`).join('')}</div>` : '') +
+        (mod ? '<div class="modified">● parameters adjusted</div>' : '');
+      d.onclick = ev => {
+        const b = ev.target.closest('.variants button');
+        if (shown.error) return;
+        toggle(b ? b.dataset.k : (selV ? selV.key : vs[0].key), !!b);
+      };
+      box.appendChild(d);
+    });
+  }
+}
+
+function toggle(key, fromVariant) {
+  if (selected.includes(key)) {
+    if (active !== key && !fromVariant) { active = key; }     // first click on a selected train: show it in detail
+    else { selected = selected.filter(k => k !== key); if (active === key) active = selected[selected.length - 1] || null; }
+  } else {
+    if (selected.length >= MAX_SEL) { alert(`Compare at most ${MAX_SEL} trains at once; remove one first.`); return; }
+    selected.push(key); colorFor(key); active = key;
+  }
+  saveSetting('selected_trains', selected.join(','));
+  localStorage.setItem('railsim.active', active || '');
+  renderCards(); renderParams();
+  if (lastResult) renderResults();
+  scheduleSim();
+}
+
+// ---------------------------------------------------------------- parameter editor
+let ovTimer = null;
+function renderParams() {
+  const box = $('paramBox');
+  if (!active) { $('paramTitle').textContent = 'Parameters'; box.innerHTML = '<div class="hint">Pick a train to see and adjust its parameters.</div>'; return; }
+  const c = CHOICES.get(active), t = effective(active);
+  $('paramTitle').textContent = 'Parameters';
+  box.innerHTML = `<div class="panel" style="border-left:5px solid ${colorFor(active)}"><div style="overflow-x:auto">${trainSVG(t, { maxCars: 0, height: 30 })}</div>
+    <h3 style="margin:6px 0 2px">${esc(t.name)}</h3>
+    <div class="hint">${c.kind === 'builtin' ? 'Built-in train (trains/' + esc(c.base.file) + ')' : c.kind === 'consist' ? 'Consist from the Consist maker' : 'Custom train'}.
+      Changes are kept in general.xml as adjustments; the original stays as it is.</div>
+    ${t.source ? `<details class="notes"><summary>Notes and sources</summary>${esc(t.source)}</details>` : ''}
+    <div id="pform"></div>
+    <div class="row" style="margin-top:8px"><button id="pReset">Restore all</button><button id="pSave">Save as custom train…</button><button id="pXml">Download XML</button></div></div>`;
+  paramForm($('pform'), t, {
+    base: c.base,
+    onChange: (k, v) => {
+      const ov = { ...overridesOf(active) };
+      const same = paramSame(PARAMS.find(p => p.k === k), c.base[k] ?? PARAM_DEFAULTS[k], v);
+      if (same || v === null) delete ov[k]; else ov[k] = v;
+      setOverride(active, ov);
+    },
+    onReset: k => { const ov = { ...overridesOf(active) }; delete ov[k]; setOverride(active, ov); },
+  });
+  $('pReset').onclick = () => setOverride(active, {});
+  $('pXml').onclick = () => downloadTrainXML(stripMeta(effective(active))).catch(e => alert(e.message));
+  $('pSave').onclick = saveAsCustom;
+}
+const stripMeta = t => { const { key, file, kind, max_kmh, design_kmh, error, ...rest } = t; return rest; };
+
+function setOverride(key, ov) {
+  GENERAL.overrides[key] = ov;
+  if (!Object.keys(ov).length) delete GENERAL.overrides[key];
+  renderParams(); renderCards();
+  clearTimeout(ovTimer);
+  ovTimer = setTimeout(() => saveGeneral({ overrides: { [key]: ov } }, 'adjustment saved to general.xml').catch(e => flashNote(e.message, true)), 300);
+  scheduleSim();
+}
+
+async function saveAsCustom() {
+  const t = stripMeta(effective(active));
+  const name = prompt('Name for the custom train:', `${t.name} (custom)`);
+  if (!name) return;
+  const id = uniqueId(name, GENERAL.custom_trains.map(x => x.id));
+  const nt = { ...t, id, name, category: 'custom', family: '', variant: '' };
+  try {
+    await saveGeneral({ custom_trains: [...GENERAL.custom_trains, nt] }, `saved "${name}" to general.xml`);
+    await loadChoices();
+    const key = `custom:${id}`;
+    if (selected.length < MAX_SEL) { selected.push(key); colorFor(key); }
+    active = key; saveSetting('selected_trains', selected.join(','));
+    renderCards(); renderParams(); scheduleSim();
+  } catch (e) { alert(e.message); }
+}
+
+// ---------------------------------------------------------------- corridor
+function corridorRequest() {
+  if (!route || !Array.isArray(route.points) || route.points.length < 2) return null;
+  return routeRequest(route, GENERAL.settings);
+}
+function renderCorridor() {
+  const req = corridorRequest(), built = getJSON(CORRIDOR_KEY);
+  const box = $('corridorBox');
+  if (!req) { box.innerHTML = `<b>No corridor yet.</b><div class="hint">Place a route on the <a href="index.html">Corridor</a> page first.</div>`; return; }
+  const same = built && JSON.stringify({ p: built.request.points, l: built.request.legs, s: built.request.settings }) ===
+                        JSON.stringify({ p: req.points, l: req.legs, s: req.settings });
+  const stops = req.points.filter((p, i) => p.stop && i > 0 && i < req.points.length - 1).length;
+  box.innerHTML = `<div class="row" style="justify-content:space-between"><b>${esc(req.name)}</b><a href="index.html">edit corridor</a></div>
+    <div class="hint">${req.points.length} points · ${stops} intermediate stop${stops === 1 ? '' : 's'} · ${[...new Set(req.legs.map(l => l.mode))].join(', ')}</div>` +
+    (same ? `<div class="hint">Built: ${fmtNum(built.km, 1)} km (${new Date(built.built).toLocaleString()}).</div>`
+          : `<div class="warn">Not built with the current route and settings. It will be built when you simulate, which can take a while (watch the log).</div>`);
+}
+
+// ---------------------------------------------------------------- simulate
+let simTimer = null, running = null, queued = false;
+function scheduleSim() {
+  if (!$('autoSim').checked || !lastResult) return;
+  clearTimeout(simTimer); simTimer = setTimeout(simulateNow, 600);
+}
+async function simulateNow() {
+  const req = corridorRequest();
+  if (!req) { alert('Place a route on the Corridor page first.'); return; }
+  if (!selected.length) { alert('Pick at least one train.'); return; }
+  if (running) { queued = true; return; }
+  const logEl = $('log');
+  logEl.textContent = ''; $('busy').textContent = 'simulating…';
+  $('simBtn').disabled = true;
+  const body = { ...req, trains: selected.map(k => stripMeta({ ...effective(k), key: undefined })).map((t, i) => ({ ...t, key: selected[i] })),
+                 use_design_speed: !!GENERAL.settings.use_design_speed };
+  try {
+    const { job } = await post('/api/simulate', 'Starting the simulation', body);
+    running = job;
+    const cancel = $('cancelBtn');
+    let slow = setTimeout(() => { cancel.style.display = ''; logEl.style.display = 'block'; }, 1500);
+    cancel.onclick = () => { cancel.disabled = true; post(`/api/cancel/${job}`, 'Cancelling', {}).catch(() => {}); };
+    const res = await pollJob(job, lines => { logEl.textContent += lines.join('\n') + '\n'; logEl.scrollTop = logEl.scrollHeight; }, 300);
+    clearTimeout(slow); cancel.style.display = 'none'; cancel.disabled = false;
+    if (res) {
+      lastResult = res;
+      const built = getJSON(CORRIDOR_KEY);
+      if (!built || built.key !== res.corridor_key)
+        setJSON(CORRIDOR_KEY, { request: req, key: res.corridor_key, km: res.km[res.km.length - 1], built: new Date().toISOString() });
+      renderCorridor(); renderResults();
+      logEl.style.display = 'none';
+    }
+  } catch (e) {
+    logEl.style.display = 'block';
+    logEl.textContent += `\nERROR: ${e.message}\n`; logEl.scrollTop = logEl.scrollHeight;
+  } finally {
+    running = null; $('simBtn').disabled = false; $('busy').textContent = '';
+    if (queued) { queued = false; simulateNow(); }
+  }
+}
+
+// ---------------------------------------------------------------- results
+let map = null, lineLayer, stopLayer, restrLayer, hoverMarker = null, speedLegend = null, fittedKey = null;
+let charts = {}, cursorKm = null;
+const runsShown = () => lastResult.runs.filter(r => selected.includes(r.key));
+const runOf = key => lastResult.runs.find(r => r.key === key);
+
+function speedColor(f) {
+  const st = [[94, 60, 153], [43, 131, 186], [171, 221, 164], [253, 174, 97], [215, 25, 28]];
+  f = Math.max(0, Math.min(1, f)) * (st.length - 1);
+  const i = Math.min(Math.floor(f), st.length - 2), t = f - i;
+  return `rgb(${st[i].map((v, k) => Math.round(v + (st[i + 1][k] - v) * t)).join(',')})`;
+}
+
+function renderResults() {
+  const R = lastResult, runs = runsShown();
+  $('empty').style.display = runs.length ? 'none' : 'block';
+  $('results').style.display = runs.length ? 'block' : 'none';
+  if (!runs.length) { $('empty').innerHTML = 'Pick one or more trains, then press <b>Simulate</b>.'; return; }
+  let A = runOf(active) || runs[0];
+  const missing = selected.filter(k => !runOf(k));
+  const km = R.km[R.km.length - 1];
+
+  // comparison table
+  $('compare').innerHTML = `<table class="data"><tr><th></th><th>Train</th><th class="num">Trip time</th><th class="num">Running</th><th class="num">Avg km/h</th>
+    <th class="num">Top km/h</th><th class="num">Lost to curves</th><th class="num">Energy or fuel</th><th class="num">per km</th><th class="num">per seat per 100 km</th></tr>` +
+    runs.map(r => { const e = energyOf(r); return `<tr class="click ${r.key === A.key ? 'on' : ''}" data-k="${esc(r.key)}"><td><span class="sw" style="background:${colorFor(r.key)}"></span></td>
+      <td>${esc(r.name)}</td><td class="num"><b>${fmtTime(r.total_time_s)}</b></td><td class="num">${fmtTime(r.run_time_s)}</td>
+      <td class="num">${fmtNum(r.avg_kmh)}</td><td class="num">${fmtNum(r.max_kmh)}</td><td class="num">${fmtTime(r.time_lost_curves_s)}</td>
+      <td class="num">${fmtNum(e.total)} ${e.unit}</td><td class="num">${fmtNum(e.perKm, 2)} ${e.unit}</td><td class="num">${e.perSeat ? fmtNum(e.perSeat, 2) + ' ' + e.unit : '–'}</td></tr>`; }).join('') +
+    `</table>` + (missing.length ? `<div class="hint">Not simulated yet: ${missing.map(k => esc(effective(k).name)).join(', ')}. Press Simulate.</div>` : '') +
+    `<div class="hint">${esc(R.name || '')} · ${fmtNum(km, 1)} km · ${R.stops.length} intermediate stops.
+      Electric trains: kWh of traction work at the wheel. Diesel trains: litres of fuel for traction and head-end power.</div>`;
+  document.querySelectorAll('#compare tr.click').forEach(tr => tr.onclick = () => {
+    active = tr.dataset.k; localStorage.setItem('railsim.active', active); renderCards(); renderParams(); renderResults(); });
+
+  // detail header
+  const t = CHOICES.has(A.key) ? effective(A.key) : { name: A.name };
+  $('bigThumb').innerHTML = trainSVG(t, { maxCars: 0, height: 40 });
+  $('detailName').innerHTML = `<span class="sw" style="background:${colorFor(A.key)}"></span>${esc(A.name)}`;
+  $('detailSub').textContent = `${fmtNum(A.mass_t)} t loaded · ${fmtNum(t.length_m)} m · ${fmtNum(t.power_kw)} kW · ${fmtNum(t.max_cant_deficiency_mm)} mm cant deficiency` +
+    (t.seats ? ` · ${fmtNum(t.seats)} seats` : '');
+  const tile = (v, l) => `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  $('tiles').innerHTML = tile(fmtTime(A.total_time_s), 'trip time') + tile(fmtTime(A.run_time_s), 'running time') +
+    tile(fmtNum(A.avg_kmh) + ' km/h', 'average running speed') + tile(fmtNum(A.max_kmh) + ' km/h', 'top speed reached') +
+    tile(fmtTime(A.time_lost_curves_s), 'time lost to curves') + (A.power_source === 'diesel'
+      ? tile(fmtNum(A.fuel_l) + ' L', `diesel fuel (${fmtNum(A.fuel_hep_l)} L of it for head-end power)`)
+      : tile(fmtNum(A.energy_kwh) + ' kWh', 'traction energy at the wheel')) +
+    tile(fmtNum(A.peak_power_kw / 1000, 1) + ' MW', 'peak power used') + tile(fmtNum(A.restrictions.length), 'curve restrictions');
+  const warn = [];
+  if (A.stalled_km.length) warn.push(`Cannot climb the grade at km ${A.stalled_km.slice(0, 5).join(', ')} (modelled as a 1 m/s crawl).`);
+  (CHOICES.get(A.key)?.warnings || []).forEach(w => warn.push(w));
+  if (A.perf.steepest_grade_percent > t.max_grade_percent) warn.push(`The steepest grade (${A.perf.steepest_grade_percent}%) is above this train's ${t.max_grade_percent}% rating.`);
+  $('warnings').innerHTML = warn.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
+
+  drawMap(R, A);
+  drawCharts(R, runs, A);
+  drawTables(R, runs, A);
+}
+
+function drawMap(R, A) {
+  if (!map) {
+    map = L.map('map', { preferCanvas: true });
+    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+    L.control.layers({ 'OpenStreetMap': osm, 'Satellite (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagery &copy; Esri' }) }).addTo(map);
+    lineLayer = L.layerGroup().addTo(map); stopLayer = L.layerGroup().addTo(map); restrLayer = L.layerGroup().addTo(map);
+  }
+  lineLayer.clearLayers(); stopLayer.clearLayers(); restrLayer.clearLayers();
+  const ll = R.lat.map((a, i) => [a, R.lon[i]]), vmax = Math.max(...A.v);
+  const step = Math.max(1, Math.floor(ll.length / 1500));
+  for (let i = 0; i < ll.length - 1; i += step) {
+    const j = Math.min(i + step, ll.length - 1);
+    L.polyline(ll.slice(i, j + 1), { color: speedColor(A.v[i] / vmax), weight: 6 })
+      .bindTooltip(`km ${R.km[i].toFixed(1)}: ${A.v[i].toFixed(0)} km/h (limit ${A.vlim[i].toFixed(0)})`, { sticky: true }).addTo(lineLayer);
+  }
+  if (speedLegend) speedLegend.remove();
+  speedLegend = L.control({ position: 'bottomright' });
+  speedLegend.onAdd = () => { const d = L.DomUtil.create('div', 'legend-speed');
+    d.innerHTML = `Speed: ${esc(A.name)}<div class="bar"></div><div style="display:flex;justify-content:space-between"><span>0</span><span>${vmax.toFixed(0)} km/h</span></div>`; return d; };
+  speedLegend.addTo(map);
+  A.stations.forEach((s, k) => {
+    const i = k === 0 ? 0 : k === A.stations.length - 1 ? ll.length - 1 : R.stops[k - 1].i;
+    L.circleMarker(ll[i], { radius: 6, color: '#212529', weight: 2, fillColor: '#fff', fillOpacity: 1 })
+      .bindTooltip(`${esc(s.name)} · km ${fmtNum(s.km, 1)}`, { direction: 'top' }).addTo(stopLayer);
+  });
+  A.restrictions.slice(0, 40).forEach(r => L.circleMarker([r.lat, r.lon], { radius: 5, color: '#c92a2a', fillOpacity: .8 })
+    .bindPopup(`<b>Curve restriction</b><br>km ${r.km} · radius ${r.min_radius_m} m<br>limit ${r.limit_kmh} km/h over ${r.length_m} m`).addTo(restrLayer));
+  if (fittedKey !== R.corridor_key) { map.fitBounds(L.latLngBounds(ll), { padding: [20, 20] }); fittedKey = R.corridor_key; }
+  setTimeout(() => map.invalidateSize(), 0);
+}
+
+// vertical hover line shared by the distance charts
+const cursorPlugin = { id: 'cursor', afterDraw(c) {
+  if (cursorKm === null || !c.$distance) return;
+  const x = c.scales.x.getPixelForValue(cursorKm), { top, bottom, left, right } = c.chartArea;
+  if (x < left || x > right) return;
+  const g = c.ctx; g.save(); g.strokeStyle = '#495057'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, top); g.lineTo(x, bottom); g.stroke(); g.restore();
+} };
+const GRID = '#eef0f2';
+
+function drawCharts(R, runs, A) {
+  Object.values(charts).forEach(c => c.destroy()); charts = {};
+  const km = R.km[R.km.length - 1];
+  const xy = arr => arr.map((y, i) => ({ x: R.km[i], y }));
+  const legend = { labels: { boxWidth: 12, boxHeight: 2, font: { size: 11 } } };
+  const distOpts = (ytitle, { min, showLegend = true, legendFilter } = {}) => ({
+    animation: false, responsive: true, maintainAspectRatio: false, parsing: false, normalized: true,
+    interaction: { mode: 'nearest', axis: 'x', intersect: false },
+    scales: { x: { type: 'linear', min: 0, max: km, ticks: { callback: v => Math.round(v) + ' km', maxTicksLimit: 12 }, grid: { color: GRID } },
+              y: { min, title: { display: true, text: ytitle }, grid: { color: GRID } } },
+    plugins: { decimation: { enabled: true, algorithm: 'lttb', samples: 1500 },
+               legend: showLegend ? { ...legend, labels: { ...legend.labels, filter: legendFilter } } : { display: false },
+               tooltip: { enabled: false } },
+    onHover: (ev, els) => { if (els.length) hoverAt(els[0].index); },
+  });
+  const mk = (id, cfg) => { const c = new Chart($(id), { type: 'line', plugins: [cursorPlugin], ...cfg }); c.$distance = cfg.$distance; charts[id] = c; return c; };
+
+  // speed
+  const ds = runs.map(r => ({ label: r.name, data: xy(r.v), borderColor: colorFor(r.key), borderWidth: 2, pointRadius: 0 }));
+  ds.push({ label: `Speed limit: ${A.name}`, data: xy(A.vlim), borderColor: colorFor(A.key), borderWidth: 1, borderDash: [4, 3], pointRadius: 0 });
+  if (R.posted.some(v => v !== null)) ds.push({ label: 'Existing line top speed', data: xy(R.posted), borderColor: '#495057', borderWidth: 1, stepped: true, pointRadius: 0, spanGaps: false });
+  mk('cSpeed', { data: { datasets: ds }, options: distOpts('km/h', { min: 0 }), $distance: true });
+  mk('cElev', { data: { datasets: [{ label: 'Elevation (m)', data: xy(R.z), borderColor: '#8a5a2b', backgroundColor: '#8a5a2b22', fill: true, borderWidth: 1.5, pointRadius: 0 }] },
+                options: distOpts('m', { showLegend: false }), $distance: true });
+  $('powerTitle').textContent = `Power at the wheel: ${A.name}`;
+  mk('cPower', { data: { datasets: [{ label: 'kW', data: xy(A.power_kw), borderColor: colorFor(A.key), backgroundColor: colorFor(A.key) + '33', fill: 'origin', borderWidth: 1.2, pointRadius: 0 }] },
+                 options: distOpts('kW', { showLegend: false }), $distance: true });
+  const elec = runs.filter(r => r.power_source !== 'diesel'), dsl = runs.filter(r => r.power_source === 'diesel');
+  $('energyWrap').style.display = elec.length ? '' : 'none';
+  $('fuelWrap').style.display = dsl.length ? '' : 'none';
+  $('fuelWrap').style.marginTop = elec.length && dsl.length ? '14px' : '';
+  if (elec.length) mk('cEnergy', { data: { datasets: elec.map(r => ({ label: r.name, data: xy(r.energy_kwh_cum), borderColor: colorFor(r.key), borderWidth: 2, pointRadius: 0 })) },
+                  options: distOpts('kWh', { min: 0, showLegend: elec.length > 1 }), $distance: true });
+  if (dsl.length) mk('cFuel', { data: { datasets: dsl.map(r => ({ label: r.name, data: xy(r.fuel_l_cum), borderColor: colorFor(r.key), borderWidth: 2, pointRadius: 0 })) },
+                  options: distOpts('litres', { min: 0, showLegend: dsl.length > 1 }), $distance: true });
+
+  // time-distance (x: minutes)
+  const tdOpts = {
+    animation: false, responsive: true, maintainAspectRatio: false, parsing: false, normalized: true,
+    interaction: { mode: 'nearest', intersect: false },
+    scales: { x: { type: 'linear', min: 0, title: { display: true, text: 'minutes from departure' }, grid: { color: GRID } },
+              y: { min: 0, max: km, title: { display: true, text: 'km' }, grid: { color: GRID } } },
+    plugins: { decimation: { enabled: true, algorithm: 'lttb', samples: 800 }, legend: runs.length > 1 ? legend : { display: false },
+               tooltip: { callbacks: { title: it => `${it[0].dataset.label}`, label: it => `${fmtTime(it.parsed.x * 60)} · km ${it.parsed.y.toFixed(1)}` } } },
+  };
+  mk('cTD', { data: { datasets: runs.map(r => ({ label: r.name, data: r.t.map((tt, i) => ({ x: tt / 60, y: R.km[i] })), borderColor: colorFor(r.key), borderWidth: 2, pointRadius: 0 })) }, options: tdOpts });
+
+  // performance envelope
+  const P = A.perf, at = (arr) => P.v_kmh.map((v, i) => ({ x: v, y: arr[i] }));
+  $('perfTitle').textContent = `Tractive effort and resistance: ${A.name}`;
+  $('perfSub').textContent = `The gap between effort and resistance is what accelerates the train. Steepest uphill on this corridor: ${P.steepest_grade_percent}%.`;
+  mk('cPerf', { data: { datasets: [
+      { label: 'Max tractive effort', data: at(P.te_kn), borderColor: colorFor(A.key), borderWidth: 2, pointRadius: 0 },
+      { label: 'Resistance, level track', data: at(P.res_kn), borderColor: '#495057', borderWidth: 1.5, pointRadius: 0 },
+      { label: `Resistance on ${P.steepest_grade_percent}% grade`, data: at(P.res_grade_kn), borderColor: '#495057', borderWidth: 1.2, borderDash: [5, 4], pointRadius: 0 },
+    ] },
+    options: { animation: false, responsive: true, maintainAspectRatio: false, parsing: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: { x: { type: 'linear', min: 0, title: { display: true, text: 'km/h' }, grid: { color: GRID } }, y: { min: 0, title: { display: true, text: 'kN' }, grid: { color: GRID } } },
+      plugins: { legend, tooltip: { callbacks: { title: it => `${it[0].parsed.x} km/h` } } } } });
+}
+
+function hoverAt(i) {
+  const R = lastResult;
+  cursorKm = R.km[i];
+  Object.values(charts).forEach(c => c.$distance && c.draw());
+  if (!hoverMarker) hoverMarker = L.circleMarker([0, 0], { radius: 8, color: '#000', weight: 2, fillColor: '#ffd43b', fillOpacity: 1 }).addTo(map);
+  hoverMarker.setLatLng([R.lat[i], R.lon[i]]);
+  const A = runOf(active) || runsShown()[0];
+  $('readout').innerHTML = `<b>km ${R.km[i].toFixed(2)}</b> · elev ${fmtNum(R.z[i])} m · grade ${R.grade[i] ?? '–'}% · radius ${R.radius[i] === null || R.radius[i] >= 1e6 ? '∞' : fmtNum(R.radius[i]) + ' m'}` +
+    (R.posted[i] !== null ? ` · line top speed ${R.posted[i]} km/h` : '') + '<br>' +
+    runsShown().map(r => `<span class="sw" style="background:${colorFor(r.key)}"></span>${esc(r.name)}: <b>${fmtNum(r.v[i])}</b> km/h at ${fmtTime(r.t[i])}` +
+      (r === A ? ` (limit ${fmtNum(r.vlim[i])}, ${fmtNum(r.power_kw[i])} kW)` : '')).join(' &nbsp; ');
+}
+
+function drawTables(R, runs, A) {
+  // regimes
+  const g = A.regimes, dwell = A.total_time_s - A.run_time_s;
+  const parts = [['Accelerating', g.accelerating, '#257de0'], ['Cruising', g.cruising, '#00b894'], ['Braking', g.braking, '#f47230'], ['Dwell at stops', dwell, '#adb5bd']];
+  const tot = parts.reduce((s, p) => s + p[1], 0) || 1;
+  $('regSub').textContent = `${A.name}: share of the trip time by what the train is doing. ${fmtNum(100 * g.near_top_speed / (A.run_time_s || 1))}% of running time within 5% of its top speed reached.`;
+  $('regimes').innerHTML = `<div class="regbar">${parts.filter(p => p[1] > 0).map(p => `<div style="width:${100 * p[1] / tot}%;background:${p[2]}" title="${p[0]}: ${fmtTime(p[1])}"></div>`).join('')}</div>
+    <div class="reglegend">${parts.map(p => `<span><span class="sw" style="background:${p[2]}"></span>${p[0]} <b>${fmtTime(p[1])}</b> (${fmtNum(100 * p[1] / tot)}%)</span>`).join('')}</div>`;
+
+  // timetable: one row per station, one column per train
+  const st = A.stations;
+  $('timetable').innerHTML = `<table class="data"><tr><th>Station</th><th class="num">km</th><th class="num">Dwell</th>${runs.map(r => `<th class="num"><span class="sw" style="background:${colorFor(r.key)}"></span>${esc(r.name.length > 22 ? r.name.slice(0, 20) + '…' : r.name)}</th>`).join('')}</tr>` +
+    st.map((s, k) => `<tr><td>${esc(s.name)}</td><td class="num">${fmtNum(s.km, 1)}</td><td class="num">${s.dwell_s ? fmtNum(s.dwell_s) + ' s' : ''}</td>` +
+      runs.map(r => { const x = r.stations[k]; return `<td class="num">${x ? fmtTime(x.arrive_s ?? x.depart_s) : '–'}</td>`; }).join('') + '</tr>').join('') + '</table>';
+
+  // restrictions
+  $('restrSub').textContent = `${A.name}: curves where the curve speed limit is below the train's or the line's top speed (${A.restrictions.length} in total). Click a row to find it on the map.`;
+  $('restr').innerHTML = A.restrictions.length ? `<table class="data"><tr><th class="num">km</th><th class="num">Radius</th><th class="num">Limit</th><th class="num">Length</th></tr>` +
+    A.restrictions.slice(0, 15).map((r, k) => `<tr class="click" data-k="${k}"><td class="num">${r.km}</td><td class="num">${fmtNum(r.min_radius_m)} m</td><td class="num">${fmtNum(r.limit_kmh)} km/h</td><td class="num">${fmtNum(r.length_m)} m</td></tr>`).join('') + '</table>'
+    : '<div class="hint">None: the curves never limit this train.</div>';
+  document.querySelectorAll('#restr tr.click').forEach(tr => tr.onclick = () => {
+    const r = A.restrictions[+tr.dataset.k]; map.flyTo([r.lat, r.lon], 14); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+}
+
+// ---------------------------------------------------------------- start-up
+(async () => {
+  navBar('trains.html');
+  try {
+    await loadGeneral();
+    BUILTIN = await api('/api/trains', 'Loading trains');
+  } catch (e) { $('corridorBox').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  bindSettings();
+  document.addEventListener('setting', ev => { if (ev.detail.k === 'use_design_speed') scheduleSim(); });
+  route = getJSON(ROUTE_KEY);
+  selected = String(GENERAL.settings.selected_trains || '').split(',').filter(Boolean);
+  active = localStorage.getItem('railsim.active');
+  await loadChoices();
+  renderCorridor(); renderCards(); renderParams();
+  $('simBtn').onclick = simulateNow;
+  $('autoSim').checked = localStorage.getItem('railsim.autoSim') !== '0';
+  $('autoSim').onchange = () => localStorage.setItem('railsim.autoSim', $('autoSim').checked ? '1' : '0');
+  // the corridor is already built (and cached on the server): show results straight away
+  const built = getJSON(CORRIDOR_KEY), req = corridorRequest();
+  if (req && built && built.request && JSON.stringify(built.request.points) === JSON.stringify(req.points) &&
+      JSON.stringify(built.request.settings) === JSON.stringify(req.settings) && selected.length) simulateNow();
+})();
+</script>
+</body>
+</html>

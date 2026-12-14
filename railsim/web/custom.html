@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>railsim — custom train</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style>
+  #app { flex: 1; min-height: 0; display: grid; grid-template-columns: 440px 1fr; }
+  #left { overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 10px 12px 30px; }
+  #main { overflow-y: auto; padding: 12px 16px 40px; background: #f3f5f7; }
+  .lab { display: flex; flex-direction: column; font-size: 12px; color: var(--ink2); gap: 2px; }
+  textarea { font: inherit; font-size: 12px; width: 100%; min-height: 70px; border: 1px solid #ced4da; border-radius: 4px; padding: 4px 6px; }
+  .colors { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+  .colors input[type=color] { width: 34px; height: 24px; padding: 0; border: 1px solid #ced4da; border-radius: 4px; }
+  .te input { width: 80px; }
+  .preview { overflow-x: auto; padding: 8px 0; background: linear-gradient(#fff 85%, #e9ecef 85%); border-radius: 6px; }
+</style>
+</head>
+<body>
+<div id="app">
+<aside id="left">
+  <h1>Custom train</h1>
+  <div class="hint">Describe a train by its physical parameters. Saved trains go into general.xml and appear on the
+    <a href="trains.html">Trains &amp; simulation</a> page. "Download XML" gives a file for the trains/ folder (used by the command line).</div>
+  <div class="row" style="margin-top:8px"><span>Start from</span><select id="startFrom" style="flex:1"></select><button id="copyBtn">Copy</button></div>
+
+  <h2>Identity</h2>
+  <label class="lab">Name<input id="tName" type="text" placeholder="e.g. My 300 km/h EMU"></label>
+  <h2>Appearance (thumbnail only)</h2>
+  <div class="row"><select id="aStyle" style="flex:1">
+    <option value="hsr/long">High-speed trainset, long nose</option>
+    <option value="hsr/medium">High-speed trainset, short nose</option>
+    <option value="emu/single">Multiple unit, single-level</option>
+    <option value="emu/bi">Multiple unit, bi-level</option>
+    <option value="vehicles" id="optVehicles" disabled>As built from vehicles (consist)</option>
+  </select></div>
+  <div class="colors"><label>Body <input type="color" id="aBody"></label><label>Stripe <input type="color" id="aStripe"></label><label>Window band <input type="color" id="aAccent"></label></div>
+
+  <h2>Parameters</h2>
+  <div id="pform"></div>
+
+  <h2>Tractive-effort curve (optional)</h2>
+  <div class="hint">If given, these points replace the power and starting-effort figures: the effort is interpolated between them.</div>
+  <div id="te"></div>
+  <div class="row"><button class="small" id="teAdd">+ Point</button><button class="small" id="teFill">Fill from power and effort</button><button class="small danger" id="teClear">Clear curve</button></div>
+
+  <h2>Notes and sources</h2>
+  <textarea id="tNotes" placeholder="Where the figures come from"></textarea>
+
+  <div class="row" style="margin-top:10px">
+    <button id="saveBtn" class="primary">Save to general.xml</button>
+    <button id="newBtn">New</button>
+    <button id="xmlBtn">Download XML</button>
+    <button id="delBtn" class="danger">Delete</button>
+  </div>
+</aside>
+<main id="main">
+  <div class="panel"><div class="preview" id="preview"></div><h3 id="pvName"></h3><div class="tiles" id="pvTiles"></div><div id="pvWarn"></div></div>
+  <div class="panel">
+    <div style="font-weight:600">Tractive effort and resistance</div>
+    <div class="hint">Where the effort and level-track resistance curves cross is the fastest the train could go on level track.</div>
+    <div style="position:relative;height:280px"><canvas id="cPerf"></canvas></div>
+  </div>
+  <div class="panel">
+    <div style="font-weight:600">Saved custom trains</div>
+    <div class="cards" id="saved" style="margin-top:6px"></div>
+  </div>
+</main>
+</div>
+
+<script>
+'use strict';
+const BLANK = { id: '', name: '', length_m: 200, cars: 8, seats: 500, tare_t: 400, payload_t: 40, rotational_factor: 1.06,
+  max_operating_kmh: 300, max_design_kmh: 330, power_kw: 8000, max_tractive_effort_kn: 280, service_decel_ms2: 0.6,
+  davis_a_kn: 2.6, davis_b_kn_per_kmh: 0.015, davis_c_kn_per_kmh2: 0.0006, max_cant_deficiency_mm: 120, tilting: false,
+  max_grade_percent: 3.5, te_curve: [], power_source: 'electric', transmission_efficiency: 0.82, sfc_g_per_kwh: 215, hep_kw: 0, source: '', category: 'custom', family: '', variant: '',
+  appearance: { style: 'hsr', nose: 'long', body: '#f1f3f5', stripe: '#1c7ed6', accent: '#2b2f36' } };
+let cur = structuredClone(BLANK), editingId = null, SOURCES = [], chart = null;
+
+function styleKey(a) { return Array.isArray(a.vehicles) ? 'vehicles' : a.style === 'emu' ? `emu/${a.level === 'bi' ? 'bi' : 'single'}` : `hsr/${a.nose === 'medium' ? 'medium' : 'long'}`; }
+
+function renderForm() {
+  $('tName').value = cur.name;
+  $('tNotes').value = cur.source || '';
+  const a = cur.appearance || {};
+  $('optVehicles').disabled = !Array.isArray(a.vehicles);
+  $('aStyle').value = styleKey(a);
+  $('aBody').value = a.body || '#f1f3f5'; $('aStripe').value = a.stripe || '#1c7ed6'; $('aAccent').value = a.accent || '#2b2f36';
+  paramForm($('pform'), cur, { onChange: (k, v) => { cur[k] = v; if (k === 'power_source') renderForm(); else preview(); } });
+  renderTE();
+  $('delBtn').disabled = !editingId;
+  preview();
+}
+
+function renderTE() {
+  const c = cur.te_curve || [];
+  $('te').innerHTML = c.length ? `<table class="data te"><tr><th>km/h</th><th>kN</th><th></th></tr>` +
+    c.map((p, i) => `<tr><td><input type="number" data-i="${i}" data-j="0" value="${p[0]}"></td><td><input type="number" data-i="${i}" data-j="1" value="${p[1]}"></td><td><button class="x" data-rm="${i}">✕</button></td></tr>`).join('') + '</table>'
+    : '<div class="hint">No curve: effort = min(starting effort, power ÷ speed).</div>';
+  $('te').querySelectorAll('input').forEach(inp => inp.onchange = () => { cur.te_curve[+inp.dataset.i][+inp.dataset.j] = +inp.value; preview(); });
+  $('te').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { cur.te_curve.splice(+b.dataset.rm, 1); renderTE(); preview(); });
+}
+
+function appearanceFromForm() {
+  const k = $('aStyle').value, colors = { body: $('aBody').value, stripe: $('aStripe').value, accent: $('aAccent').value };
+  if (k === 'vehicles') return cur.appearance;
+  const [style, opt] = k.split('/');
+  return style === 'emu' ? { style, level: opt, nose: 'flat', ...colors } : { style, nose: opt, ...colors };
+}
+
+function preview() {
+  cur.name = $('tName').value; cur.source = $('tNotes').value; cur.appearance = appearanceFromForm();
+  const t = cur, m = t.tare_t + t.payload_t;
+  $('preview').innerHTML = trainSVG(t, { maxCars: 0, height: 46 });
+  $('pvName').textContent = t.name || '(unnamed)';
+  const tile = (v, l) => `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  const a0 = (teAt(t, 0) - resAt(t, 0)) * 1000 / (m * 1000 * t.rotational_factor);
+  const bal = balancingSpeed(t);
+  $('pvTiles').innerHTML = tile(fmtNum(t.max_operating_kmh) + ' km/h', 'operating top speed') + tile(fmtNum(bal) + ' km/h', 'fastest possible on level track') +
+    tile(fmtNum(t.power_kw / m, 1), 'kW per tonne') + tile(fmtNum(a0, 2) + ' m/s²', 'starting acceleration') +
+    tile(fmtNum(m) + ' t', 'loaded mass') + tile(t.seats ? fmtNum(m * 1000 / t.seats) + ' kg' : '–', 'per seat');
+  const w = [];
+  if (bal < t.max_operating_kmh) w.push(`The train cannot reach its ${fmtNum(t.max_operating_kmh)} km/h top speed on level track: effort and resistance balance at ${fmtNum(bal)} km/h.`);
+  if (t.max_design_kmh < t.max_operating_kmh) w.push('Design top speed is below the operating top speed.');
+  if (a0 > 1.3) w.push('Starting acceleration above 1.3 m/s² is beyond what adhesion usually allows.');
+  ['length_m', 'tare_t', 'max_operating_kmh', 'power_kw', 'max_tractive_effort_kn', 'service_decel_ms2'].forEach(k => { if (!(+t[k] > 0)) w.push(`${PARAMS.find(p => p.k === k).label} must be above zero.`); });
+  $('pvWarn').innerHTML = w.map(x => `<div class="warn">⚠ ${esc(x)}</div>`).join('');
+
+  if (chart) chart.destroy();
+  const top = Math.max(t.max_design_kmh, t.max_operating_kmh) + 40, vs = [];
+  for (let v = 0; v <= top; v += 2) vs.push(v);
+  chart = new Chart($('cPerf'), { type: 'line', data: { datasets: [
+      { label: 'Max tractive effort', data: vs.map(v => ({ x: v, y: teAt(t, v) })), borderColor: '#257de0', borderWidth: 2, pointRadius: 0 },
+      { label: 'Resistance, level track', data: vs.map(v => ({ x: v, y: resAt(t, v) })), borderColor: '#495057', borderWidth: 1.5, pointRadius: 0 },
+      { label: `Resistance on a ${t.max_grade_percent}% grade (grade rating)`, data: vs.map(v => ({ x: v, y: resAt(t, v) + m * 9.80665 * t.max_grade_percent / 100 })), borderColor: '#495057', borderWidth: 1.2, borderDash: [5, 4], pointRadius: 0 },
+      ...(t.te_curve?.length ? [{ label: 'Curve points', data: t.te_curve.map(p => ({ x: p[0], y: p[1] })), showLine: false, pointRadius: 4, pointBackgroundColor: '#257de0', borderColor: '#fff', borderWidth: 2 }] : []),
+    ] },
+    options: { animation: false, responsive: true, maintainAspectRatio: false, parsing: false, interaction: { mode: 'index', intersect: false },
+      scales: { x: { type: 'linear', min: 0, max: top, title: { display: true, text: 'km/h' }, grid: { color: '#eef0f2' } },
+                y: { min: 0, title: { display: true, text: 'kN' }, grid: { color: '#eef0f2' } } },
+      plugins: { legend: { labels: { boxWidth: 12, boxHeight: 2, font: { size: 11 } } } } } });
+}
+
+function renderSaved() {
+  const list = GENERAL.custom_trains;
+  $('saved').innerHTML = list.length ? '' : '<div class="hint">None yet.</div>';
+  list.forEach(t => {
+    const d = document.createElement('div');
+    d.className = 'tcard' + (t.id === editingId ? ' sel' : '');
+    d.innerHTML = `<div class="thumbwrap">${trainSVG(t, { maxCars: 3, height: 30 })}</div><div class="nm">${esc(t.name)}</div>
+      <div class="sp">${fmtNum(t.max_operating_kmh)} km/h · ${fmtNum(t.power_kw / 1000, 1)} MW · ${fmtNum(t.length_m)} m</div>`;
+    d.onclick = () => { editingId = t.id; cur = structuredClone(t); renderForm(); renderSaved(); };
+    $('saved').appendChild(d);
+  });
+}
+
+async function save() {
+  preview();
+  if (!cur.name.trim()) { alert('Give the train a name.'); return; }
+  const bad = ['length_m', 'tare_t', 'max_operating_kmh', 'power_kw', 'max_tractive_effort_kn', 'service_decel_ms2'].filter(k => !(+cur[k] > 0));
+  if (bad.length) { alert('These must be above zero: ' + bad.map(k => PARAMS.find(p => p.k === k).label).join(', ')); return; }
+  cur.te_curve = (cur.te_curve || []).filter(p => isFinite(p[0]) && isFinite(p[1]));
+  const others = GENERAL.custom_trains.filter(t => t.id !== editingId);
+  const rec = { ...cur, id: editingId || uniqueId(cur.name, GENERAL.custom_trains.map(t => t.id)), category: 'custom' };
+  const list = editingId ? GENERAL.custom_trains.map(t => t.id === editingId ? rec : t) : [...others, rec];
+  try { await saveGeneral({ custom_trains: list }, `saved "${rec.name}" to general.xml`); editingId = rec.id; cur = structuredClone(rec); renderForm(); renderSaved(); }
+  catch (e) { alert(e.message); }
+}
+
+(async () => {
+  navBar('custom.html');
+  let builtin = [];
+  try { await loadGeneral(); builtin = await api('/api/trains', 'Loading trains'); }
+  catch (e) { $('pform').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const consists = await Promise.all(GENERAL.consists.map(c => post('/api/consist/derive', c.name, c).then(r => r.train, () => null)));
+  SOURCES = [{ label: 'Blank (generic 300 km/h EMU)', t: BLANK }, ...builtin.filter(t => !t.error).map(t => ({ label: t.name, t })),
+             ...consists.filter(Boolean).map(t => ({ label: `Consist: ${t.name}`, t })), ...GENERAL.custom_trains.map(t => ({ label: `Custom: ${t.name}`, t }))];
+  $('startFrom').innerHTML = SOURCES.map((s, i) => `<option value="${i}">${esc(s.label)}</option>`).join('');
+  $('copyBtn').onclick = () => {
+    const { key, file, kind, max_kmh, design_kmh, ...t } = SOURCES[+$('startFrom').value].t;
+    editingId = null;
+    cur = { ...structuredClone(BLANK), ...structuredClone(t), name: t.name ? `${t.name} (custom)` : '', family: '', variant: '', category: 'custom' };
+    renderForm(); renderSaved();
+  };
+  ['tName', 'tNotes'].forEach(id => $(id).oninput = preview);
+  ['aStyle', 'aBody', 'aStripe', 'aAccent'].forEach(id => $(id).oninput = preview);
+  $('teAdd').onclick = () => { const c = cur.te_curve || (cur.te_curve = []); const last = c[c.length - 1]; c.push(last ? [last[0] + 50, Math.round(last[1] * 0.8)] : [0, cur.max_tractive_effort_kn]); renderTE(); preview(); };
+  $('teFill').onclick = () => { const t0 = { ...cur, te_curve: [] }, top = Math.max(cur.max_design_kmh, cur.max_operating_kmh);
+    cur.te_curve = [0, 25, 50, 75, 100, 150, 200, 250, 300, 350, 400].filter(v => v <= top + 20).map(v => [v, Math.round(teAt(t0, v))]); renderTE(); preview(); };
+  $('teClear').onclick = () => { cur.te_curve = []; renderTE(); preview(); };
+  $('saveBtn').onclick = save;
+  $('newBtn').onclick = () => { editingId = null; cur = structuredClone(BLANK); renderForm(); renderSaved(); };
+  $('xmlBtn').onclick = () => { preview(); downloadTrainXML({ ...cur, id: cur.id || uniqueId(cur.name, []) }).catch(e => alert(e.message)); };
+  $('delBtn').onclick = async () => {
+    if (!editingId || !confirm(`Delete "${cur.name}" from general.xml?`)) return;
+    await saveGeneral({ custom_trains: GENERAL.custom_trains.filter(t => t.id !== editingId), overrides: { [`custom:${editingId}`]: {} } }, 'deleted');
+    editingId = null; cur = structuredClone(BLANK); renderForm(); renderSaved();
+  };
+  renderForm(); renderSaved();
+})();
+</script>
+</body>
+</html>

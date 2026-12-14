@@ -9,7 +9,7 @@
     Operating top speed is set to 160 mph (257 km/h), the Northeast Corridor maximum; design is 186 mph (300 km/h).
     Davis coefficients are estimated from TGV-family power-car trainsets scaled for length and mass.
   </notes>
-  <consist cars="11" length_m="202"/>
+  <consist cars="11" length_m="202" seats="386"/>
   <mass tare_t="620" payload_t="31" rotational_factor="1.07"/>
   <speed max_operating_kmh="257" max_design_kmh="300"/>
   <traction power_kw="9200" max_tractive_effort_kn="280"/>
@@ -17,4 +17,5 @@
   <resistance a_kn="3.5" b_kn_per_kmh="0.035" c_kn_per_kmh2="0.00065"/>
   <curving max_cant_deficiency_mm="178" tilting="true"/>
   <limits max_grade_percent="3.5"/>
+  <appearance style="hsr" nose="medium" body="#d5d9de" stripe="#1d3f8f" accent="#2b2f36"/>
 </train>

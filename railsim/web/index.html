@@ -2,28 +2,26 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>railsim — HSR trip-time simulator</title>
+<title>railsim — corridor</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
 <style>
   :root { --median:#e8590c; --rail:#1c7ed6; --new:#2f9e44; --file:#7048e8; --bg:#f8f9fa; --line:#dee2e6; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:13px/1.4 system-ui, sans-serif; display:grid; grid-template-columns: 380px 1fr;
-         grid-template-rows: 1fr auto; height:100vh; color:#212529; }
+  #app { flex:1; min-height:0; display:grid; grid-template-columns: 380px 1fr; grid-template-rows: 1fr auto; }
   #side { grid-row: 1 / 3; overflow-y:auto; border-right:1px solid var(--line); background:var(--bg); padding:10px 12px; }
   #map { grid-column:2; }
-  #chartbox { grid-column:2; height:260px; border-top:1px solid var(--line); padding:4px 8px; display:none; position:relative; }
-  h1 { font-size:16px; margin:0 0 6px; }
-  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:#868e96; margin:14px 0 6px; }
+  #chartbox { grid-column:2; height:270px; border-top:1px solid var(--line); padding:4px 8px; display:none; grid-template-rows: 1fr 1fr; }
+  #chartbox > div { position:relative; min-height:0; }
   .modes { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; }
   .modes label { border:2px solid var(--line); border-radius:6px; padding:6px; text-align:center; cursor:pointer; background:#fff; }
   .modes input { display:none; }
   .modes input:checked + span { font-weight:600; }
   .modes label:has(input:checked) { border-color: currentColor; }
   .m-median { color:var(--median); } .m-rail { color:var(--rail); } .m-new { color:var(--new); }
-  .hint { color:#868e96; font-size:12px; margin:4px 0; }
   .pt { background:#fff; border:1px solid var(--line); border-radius:6px; padding:5px 7px; display:flex; gap:6px; align-items:center; }
   .pt b { width:18px; }
   .pt input[type=text] { flex:1; min-width:0; }
@@ -31,34 +29,27 @@
   .leg { margin:2px 0 2px 16px; padding:4px 7px; border-left:4px solid; display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; font-size:12px; }
   .leg input[type=number] { width:62px; }
   .leg .info { width:100%; color:#495057; }
-  button { font:inherit; padding:5px 10px; border:1px solid #adb5bd; border-radius:5px; background:#fff; cursor:pointer; }
-  button.primary { background:#1c7ed6; color:#fff; border-color:#1c7ed6; }
-  button:disabled { opacity:.5; cursor:default; }
-  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:4px 0; }
-  .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap:4px 8px; }
-  .grid2 label { display:flex; flex-direction:column; font-size:12px; color:#495057; }
   #log { font:11px/1.35 ui-monospace, monospace; background:#212529; color:#dee2e6; padding:6px; border-radius:5px;
          max-height:150px; overflow-y:auto; white-space:pre-wrap; display:none; }
+  .gotrains { display:block; text-align:center; margin:8px 0; padding:8px; border-radius:6px; background:#e7f5ff; color:#1864ab; font-weight:600; text-decoration:none; }
   .card { background:#fff; border:1px solid var(--line); border-left:5px solid; border-radius:6px; padding:6px 8px; margin:5px 0; }
-  .card .t { font-size:20px; font-weight:600; }
-  .card pre { font-size:10.5px; overflow-x:auto; display:none; }
-  .card.open pre { display:block; }
   .lockbtn { background:#fff; border:2px solid #0003; border-radius:5px; padding:4px 8px; font:600 13px system-ui; cursor:pointer; }
   .lockbtn.locked { background:#fff3bf; border-color:#f59f00; }
   .handle { cursor:grab; color:#868e96; user-select:none; padding:0 2px; }
   .pt.dragover { outline:2px dashed #1c7ed6; }
   .ins { padding:0 6px; font-weight:600; }
-  .x { cursor:pointer; color:#c92a2a; border:none; background:none; padding:0 3px; }
   .legend-speed { background:#fff; padding:5px 8px; border-radius:5px; font-size:11px; box-shadow:0 1px 4px #0003; }
   .legend-speed .bar { width:160px; height:10px; background:linear-gradient(90deg,#5e3c99,#2b83ba,#abdda4,#fdae61,#d7191c); }
 </style>
 </head>
 <body>
+<div id="app">
 <div id="side">
-  <h1>railsim</h1>
+  <h1>Corridor</h1>
   <div class="hint">Click the map to add points. Each new leg uses the mode selected below. In <b>existing rail</b>
     mode, clicks snap to the nearest OpenRailwayMap line. Drag a marker to move it; click a leg's line to insert
-    a waypoint there; drag ⠿ in the list to reorder. Tick <b>stop</b> on a waypoint to make it a station.</div>
+    a waypoint there; drag ⠿ in the list to reorder. Tick <b>stop</b> on a waypoint to make it a station.
+    Trains are chosen and simulated on the <a href="trains.html">Trains &amp; simulation</a> page.</div>
 
   <h2>Mode for the next leg</h2>
   <div class="modes">
@@ -82,32 +73,32 @@
   <div id="areaPlan" style="display:none" class="card" ></div>
   <div id="regionList"></div>
 
-  <h2>Trains</h2>
-  <div id="trains"></div>
-
-  <h2>Track settings</h2>
+  <h2>Track settings <span class="hint" style="text-transform:none;letter-spacing:0">(saved in general.xml)</span></h2>
   <div class="grid2">
-    <label>Installed cant (mm)<input id="cant" type="number" value="160"></label>
-    <label>Vertical profile<select id="vertical">
+    <label title="Clicks in existing-rail mode move to the nearest railway within this distance">Snap distance to rail (m)<input id="snapRadius" data-setting="snap_radius_m" type="number" step="100"></label>
+    <label>Default dwell at a stop (s)<input data-setting="default_dwell_s" type="number" step="10"></label>
+    <label>Installed cant (mm)<input id="cant" data-setting="cant_mm" type="number"></label>
+    <label>Vertical profile<select id="vertical" data-setting="vertical">
       <option value="dem">Follow ground (DEM)</option>
       <option value="capped">Cut/fill to max grade</option>
       <option value="flat">Flat (ignore grades)</option></select></label>
-    <label>New-line curve radius (m)<input id="designRadius" type="number" placeholder="auto"></label>
-    <label>Max grade % (capped)<input id="maxGrade" type="number" step="0.1" placeholder="auto"></label>
-    <label>Centreline smoothing (m)<input id="smooth" type="number" value="150"></label>
-    <label>Rail search buffer (km)<input id="railBuffer" type="number" value="10"></label>
-    <label>Rail types (OSM railway=)<input id="railTypes" type="text" value="rail"></label>
-    <label>Max turn at junction (°)<input id="maxTurn" type="number" value="35"></label>
-    <label>Build time limit (s)<input id="timeLimit" type="number" placeholder="none"></label>
-    <label title="The line coming back within this distance of itself closes a loop">Loop tolerance (m)<input id="loopTol" type="number" value="100"></label>
+    <label title="Top speed the new-line curves are laid out for (the automatic radius)">New-line design speed (km/h)<input data-setting="design_speed_kmh" type="number" step="10"></label>
+    <label title="Cant deficiency assumed for the automatic radius">Design cant deficiency (mm)<input data-setting="design_cant_deficiency_mm" type="number" step="5"></label>
+    <label>New-line curve radius (m)<input id="designRadius" data-setting="design_radius_m" type="number" placeholder="auto"></label>
+    <label>Max grade % (capped)<input id="maxGrade" data-setting="max_grade" type="number" step="0.1" placeholder="3.0"></label>
+    <label>Centreline smoothing (m)<input id="smooth" data-setting="smooth_m" type="number"></label>
+    <label>Rail search buffer (km)<input id="railBuffer" data-setting="rail_buffer_km" type="number"></label>
+    <label>Rail types (OSM railway=)<input id="railTypes" data-setting="rail_types" type="text"></label>
+    <label>Max turn at junction (°)<input id="maxTurn" data-setting="max_turn_deg" type="number"></label>
+    <label>Build time limit (s)<input id="timeLimit" data-setting="time_limit_s" type="number" placeholder="none"></label>
+    <label title="The line coming back within this distance of itself closes a loop">Loop tolerance (m)<input id="loopTol" data-setting="loop_tolerance_m" type="number"></label>
   </div>
-  <div class="row"><label><input id="designSpeed" type="checkbox"> Run at design (not operating) top speed</label></div>
+  <div class="hint" id="radiusHint"></div>
   <div class="row"><label title="Cuts ramp loops and wrong-way detours inside each freeway-median leg. Turnaround loops made of several legs are kept.">
-    <input id="removeLoops" type="checkbox" checked> Cut loops inside freeway-median legs</label></div>
+    <input id="removeLoops" data-setting="remove_loops" type="checkbox"> Cut loops inside freeway-median legs</label></div>
 
   <div class="row" style="margin-top:10px">
-    <button id="build">Build corridor</button>
-    <button id="simulate" class="primary">Simulate</button>
+    <button id="build" class="primary">Build corridor</button>
     <button id="cancel" style="display:none;color:#c92a2a;border-color:#c92a2a">Cancel</button>
     <button id="export">Export XML</button>
     <label><button id="importBtn" type="button">Import XML</button><input id="importFile" type="file" accept=".xml" hidden></label>
@@ -115,18 +106,19 @@
   <div id="log"></div>
 
   <div id="resultsBox" style="display:none">
-    <h2>Results</h2>
+    <h2>Built corridor</h2>
     <div class="row">Colour line by <select id="colorBy"></select></div>
     <div id="results"></div>
+    <a class="gotrains" href="trains.html">Pick trains and simulate →</a>
   </div>
 </div>
 <div id="map"></div>
-<div id="chartbox"><canvas id="chart"></canvas></div>
+<div id="chartbox"><div><canvas id="chartZ"></canvas></div><div><canvas id="chartV"></canvas></div></div>
+</div>
 
 <script>
 const MODE_COLOR = { median: '#e8590c', rail: '#1c7ed6', new: '#2f9e44', file: '#7048e8' };
 const MODE_NAME = { median: 'Freeway median', rail: 'Existing rail', new: 'New line', file: 'File' };
-const RUN_COLORS = ['#1c7ed6', '#e8590c', '#2f9e44', '#ae3ec9', '#f59f00', '#0ca678'];
 
 // ---------------------------------------------------------------- map
 const map = L.map('map', { preferCanvas: true }).setView([39.5, -98.5], 5);
@@ -180,33 +172,14 @@ let hoverMarker = null;
 // ---------------------------------------------------------------- state
 let points = [];  // {lat, lon, name, stop, dwell_s, snap}
 let legs = [];    // {mode, line_speed_kmh, existing_speeds, unknown_speed_kmh, design_radius_m, cant_mm}
-let trains = [];
 let result = null;
 
-const $ = id => document.getElementById(id);
 const currentMode = () => document.querySelector('input[name=mode]:checked').value;
-const fmtTime = s => { s = Math.round(s); return `${Math.floor(s/3600)}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`; };
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-
-// Every server call goes through here so errors always say what went wrong.
-async function api(path, what, opts = {}) {
-  let r;
-  try {
-    r = await fetch(path, opts);
-  } catch (e) {
-    throw new Error(`${what}: can't reach the railsim server at ${location.host}. Check that ` +
-      `"python3 -m railsim.server" is still running in a terminal; if it was restarted, reload this page.`);
-  }
-  const text = await r.text();
-  let body;
-  try { body = JSON.parse(text); }
-  catch { throw new Error(`${what}: server replied HTTP ${r.status} with an unexpected response: ${text.slice(0, 200)}`); }
-  if (!r.ok) throw new Error(`${what}: ${body.error || 'HTTP ' + r.status}`);
-  return body;
-}
+const snapRadius = () => +(GENERAL?.settings.snap_radius_m) || 1500;
+const defaultDwell = () => +(GENERAL?.settings.default_dwell_s) || 120;
 
 async function snap(lat, lon) {
-  return api(`/api/snap?lat=${lat}&lon=${lon}&radius=1500&types=${encodeURIComponent($('railTypes').value)}`,
+  return api(`/api/snap?lat=${lat}&lon=${lon}&radius=${snapRadius()}&types=${encodeURIComponent($('railTypes').value)}`,
              'Snapping to rail');
 }
 
@@ -257,7 +230,7 @@ async function placePoint(lat, lon) {
   const mode = currentMode();
   const pl = placement(lat, lon);
   if (pl.at === 'leg') return insertPoint(pl.leg, lat, lon);
-  const p = { lat, lon, name: '', stop: false, dwell_s: 120 };
+  const p = { lat, lon, name: '', stop: false, dwell_s: defaultDwell() };
   let i, nb;
   if (pl.at === 'start' && points.length) {
     points.unshift(p); legs.unshift({ mode, existing_speeds: true }); i = 0; nb = 1;
@@ -272,14 +245,14 @@ async function placePoint(lat, lon) {
   }
 }
 
-function invalidate() { result = null; builtLayer.clearLayers(); restrLayer.clearLayers(); $('resultsBox').style.display = 'none'; $('chartbox').style.display = 'none'; render(); }
+function invalidate() { result = null; localStorage.removeItem('railsim.corridorResult'); builtLayer.clearLayers(); restrLayer.clearLayers(); $('resultsBox').style.display = 'none'; $('chartbox').style.display = 'none'; render(); }
 
 // ---------------------------------------------------------------- side panel + markers
 function snapInfo(p) {
   if (p.snapping) return 'snapping to rail…';
   if (!p.snap) return '';
   if (p.snap.error) return `⚠ ${esc(p.snap.error)} (point kept where you clicked; drag it to retry)`;
-  if (!p.snap.found) return '⚠ no railway within 1.5 km';
+  if (!p.snap.found) return `⚠ no railway within ${(snapRadius() / 1000).toFixed(1)} km (snap distance is set under Track settings)`;
   const s = p.snap;
   return `on ${esc(s.name || 'unnamed line')}${s.operator ? ' (' + esc(s.operator) + ')' : ''} · top speed ` +
          `${s.maxspeed_kmh ? s.maxspeed_kmh + ' km/h' : 'not tagged'} · moved ${s.dist_m} m`;
@@ -296,7 +269,7 @@ function render() {
       (isEnd ? '' : `<label title="Stop here"><input type="checkbox" ${p.stop ? 'checked' : ''}> stop</label><input type="number" value="${p.dwell_s}" title="dwell seconds">`) +
       `<button class="x" title="Delete point">✕</button>`;
     const [name, chk, dwell] = d.querySelectorAll('input');
-    name.oninput = () => { p.name = name.value; };
+    name.oninput = () => { p.name = name.value; saveRoute(); };
     if (!isEnd) { chk.onchange = () => { p.stop = chk.checked; invalidate(); }; dwell.onchange = () => { p.dwell_s = +dwell.value; invalidate(); }; }
     d.querySelector('.x').onclick = () => removePoint(i);
     const handle = d.querySelector('.handle');
@@ -334,13 +307,20 @@ function render() {
   });
   if (!points.length) box.innerHTML = '<div class="hint">No points yet: click the map.</div>';
   drawDraft();
+  saveRoute();
 }
+
+// the route lives in the browser (localStorage) so it survives reloads and the trains page can use it
+function saveRoute() {
+  setJSON(ROUTE_KEY, { name: $('routeName').value, points: points.map(({ snapping, ...p }) => p), legs });
+}
+$('routeName').oninput = saveRoute;
 
 let dragFrom = null;
 
 // Insert a waypoint into leg i (between points i and i+1); both halves keep the leg's settings.
 async function insertPoint(i, lat, lon) {
-  points.splice(i + 1, 0, { lat, lon, name: '', stop: false, dwell_s: 120 });
+  points.splice(i + 1, 0, { lat, lon, name: '', stop: false, dwell_s: defaultDwell() });
   legs.splice(i, 0, { ...legs[i] });
   invalidate();
   if (needsSnap(i + 1)) await snapPoint(i + 1);
@@ -409,40 +389,20 @@ function drawDraft() {
 $('undo').onclick = () => { if (points.length) removePoint(points.length - 1); };
 $('clear').onclick = () => { points = []; legs = []; invalidate(); };
 
-// ---------------------------------------------------------------- trains
-api('/api/trains', 'Loading trains').catch(e => {
-  $('trains').innerHTML = `<div style="color:#c92a2a">${esc(e.message)}</div>`; return [];
-}).then(list => {
-  trains = list;
-  $('trains').innerHTML = list.map((t, i) => `<label class="row" style="margin:2px 0"><input type="checkbox" value="${esc(t.file)}" ${t.error ? 'disabled' : 'checked'}>
-    ${esc(t.name)} <span class="hint">${t.max_kmh ? t.max_kmh + ' km/h' : ''}${t.tilting ? ', tilting' : ''}</span></label>`).join('');
-});
-
-// ---------------------------------------------------------------- run
-function request(simulate) {
-  return {
-    name: $('routeName').value, simulate,
-    points: points.map(p => ({ lat: p.lat, lon: p.lon, name: p.name, stop: p.stop, dwell_s: p.dwell_s })),
-    legs: legs.map(l => ({ mode: l.mode, line_speed_kmh: l.line_speed_kmh ?? null, cant_mm: l.cant_mm ?? null,
-      existing_speeds: l.existing_speeds !== false, unknown_speed_kmh: l.unknown_speed_kmh ?? null,
-      design_radius_m: l.design_radius_m ?? null })),
-    trains: simulate ? [...document.querySelectorAll('#trains input:checked')].map(c => c.value) : [],
-    settings: { cant_mm: +$('cant').value, vertical: $('vertical').value, design_radius_m: $('designRadius').value || null,
-      max_grade: $('maxGrade').value || null, smooth_m: +$('smooth').value, rail_buffer_km: +$('railBuffer').value,
-      rail_types: $('railTypes').value, max_turn_deg: +$('maxTurn').value, use_design_speed: $('designSpeed').checked,
-      time_limit_s: $('timeLimit').value || null,
-      remove_loops: $('removeLoops').checked, loop_tolerance_m: +$('loopTol').value || 100 },
-  };
+// ---------------------------------------------------------------- build
+function request() {
+  return { ...routeRequest({ name: $('routeName').value, points, legs }, GENERAL.settings), simulate: false, trains: [] };
 }
 
-async function run(simulate) {
+async function run() {
   if (points.length < 2) { alert('Add at least two points.'); return; }
   const logEl = $('log');
   logEl.style.display = 'block'; logEl.textContent = '';
-  $('build').disabled = $('simulate').disabled = true;
+  $('build').disabled = true;
   const cancelBtn = $('cancel');
   try {
-    const { job } = await api('/api/run', 'Starting the build', { method: 'POST', body: JSON.stringify(request(simulate)) });
+    const req = request();
+    const { job } = await api('/api/run', 'Starting the build', { method: 'POST', body: JSON.stringify(req) });
     cancelBtn.style.display = ''; cancelBtn.disabled = false;
     cancelBtn.onclick = () => { cancelBtn.disabled = true; logEl.textContent += 'Cancelling…\n';
       api(`/api/cancel/${job}`, 'Cancelling', { method: 'POST' }).catch(e => { logEl.textContent += e.message + '\n'; }); };
@@ -460,14 +420,19 @@ async function run(simulate) {
       }
       since += j.log.length;
       if (j.log.length) { logEl.textContent += j.log.join('\n') + '\n'; logEl.scrollTop = logEl.scrollHeight; }
-      if (j.status === 'done') { result = j.result; showResult(); break; }
+      if (j.status === 'done') {
+        result = j.result; showResult();
+        setJSON(CORRIDOR_KEY, { request: req, key: result.corridor_key, km: result.km[result.km.length - 1], built: new Date().toISOString() });
+        if (!setJSON('railsim.corridorResult', result)) localStorage.removeItem('railsim.corridorResult');
+        break;
+      }
       if (j.status === 'error') throw new Error(j.error || 'the build failed without a message; see the server terminal');
       if (j.status === 'cancelled') break;   // the log already says why
     }
   } catch (e) {
     logEl.textContent += `\nERROR: ${e.message}\n`; logEl.scrollTop = logEl.scrollHeight;
   } finally {
-    $('build').disabled = $('simulate').disabled = false;
+    $('build').disabled = false;
     cancelBtn.style.display = 'none';
   }
 }
@@ -589,8 +554,7 @@ async function downloadRegion(spec) {
   }
 }
 
-$('build').onclick = () => run(false);
-$('simulate').onclick = () => run(true);
+$('build').onclick = () => run();
 
 // ---------------------------------------------------------------- results
 function speedColor(f) {  // 0..1 -> purple..blue..green..orange..red
@@ -601,13 +565,26 @@ function speedColor(f) {  // 0..1 -> purple..blue..green..orange..red
   return `rgb(${c.join(',')})`;
 }
 
+// Speed the geometry allows at each sample: curve speed at the design cant deficiency, capped by the
+// design speed, the line's posted speed and any per-leg limit. A property of the corridor, not a train.
+function geomSpeed(R) {
+  const st = GENERAL.settings, D = +st.design_cant_deficiency_mm || 90, cap = +st.design_speed_kmh || 350, cant0 = +st.cant_mm || 160;
+  return R.radius.map((r, i) => {
+    const E = R.cant?.[i] ?? cant0;
+    let v = r === null ? cap : Math.sqrt(r * 9.80665 * (E + D) / 1500) * 3.6;
+    v = Math.min(v, cap);
+    if (R.posted[i] !== null && R.posted[i] !== undefined) v = Math.min(v, R.posted[i]);
+    return Math.round(v);
+  });
+}
+
 let speedLegend = null;
 function drawBuilt() {
   builtLayer.clearLayers(); draftLayer.clearLayers();
   if (speedLegend) { speedLegend.remove(); speedLegend = null; }
   const R = result, by = $('colorBy').value;
   const ll = R.lat.map((a, i) => [a, R.lon[i]]);
-  if (by === 'mode' || !R.runs.length) {
+  if (by === 'mode') {
     R.segments.forEach(s => L.polyline(ll.slice(s.i0, s.i1 + 1), { color: MODE_COLOR[s.mode], weight: 5, bubblingMouseEvents: false })
       .bindTooltip(`${MODE_NAME[s.mode]} (click to insert a waypoint)`, { sticky: true })
       .on('click', ev => {   // nearest sample within this segment
@@ -616,89 +593,100 @@ function drawBuilt() {
         insertOnBuilt(ev, best);
       }).addTo(builtLayer));
   } else {
-    const run = R.runs[+by];
-    const vmax = Math.max(...run.v);
+    const vg = geomSpeed(R), vmax = Math.max(...vg);
     const step = Math.max(1, Math.floor(ll.length / 1500));
     for (let i = 0; i < ll.length - 1; i += step) {
       const j = Math.min(i + step, ll.length - 1);
-      L.polyline(ll.slice(i, j + 1), { color: speedColor(run.v[i] / vmax), weight: 6, bubblingMouseEvents: false })
-        .bindTooltip(`km ${R.km[i].toFixed(1)}: ${run.v[i].toFixed(0)} km/h (limit ${run.vlim[i].toFixed(0)}) · click to insert a waypoint`, { sticky: true })
+      L.polyline(ll.slice(i, j + 1), { color: speedColor(vg[i] / vmax), weight: 6, bubblingMouseEvents: false })
+        .bindTooltip(`km ${R.km[i].toFixed(1)}: geometry allows ${vg[i]} km/h · radius ${R.radius[i] ?? '∞'} m · click to insert a waypoint`, { sticky: true })
         .on('click', ev => insertOnBuilt(ev, i))
         .addTo(builtLayer);
     }
     speedLegend = L.control({ position: 'bottomright' });
     speedLegend.onAdd = () => { const d = L.DomUtil.create('div', 'legend-speed');
-      d.innerHTML = `${esc(run.name)}<div class="bar"></div><div style="display:flex;justify-content:space-between"><span>0</span><span>${vmax.toFixed(0)} km/h</span></div>`; return d; };
+      d.innerHTML = `Speed the geometry allows<div class="bar"></div><div style="display:flex;justify-content:space-between"><span>0</span><span>${vmax.toFixed(0)} km/h</span></div>`; return d; };
     speedLegend.addTo(map);
   }
+  // sharpest curves of the corridor (radius below what the design speed needs)
   restrLayer.clearLayers();
-  if (R.runs.length) R.runs[0].restrictions.slice(0, 40).forEach(r =>
-    L.circleMarker([r.lat, r.lon], { radius: 5, color: '#c92a2a', fillOpacity: .8 })
-      .bindPopup(`<b>Curve restriction</b> (${esc(R.runs[0].name)})<br>km ${r.km} · radius ${r.min_radius_m} m<br>limit ${r.limit_kmh} km/h over ${r.length_m} m`)
+  const st = GENERAL.settings, vd = (+st.design_speed_kmh || 350) / 3.6;
+  const need = vd * vd * 1500 / (9.80665 * ((+st.cant_mm || 160) + (+st.design_cant_deficiency_mm || 90)));
+  const tight = [];
+  for (let i = 0; i < R.radius.length; i++) {
+    const r = R.radius[i];
+    if (r !== null && r < need && (!tight.length || R.km[i] - R.km[tight[tight.length - 1]] > 1)) tight.push(i);
+    else if (r !== null && r < need && R.radius[tight[tight.length - 1]] > r) tight[tight.length - 1] = i;
+  }
+  tight.sort((a, b) => R.radius[a] - R.radius[b]).slice(0, 40).forEach(i =>
+    L.circleMarker([R.lat[i], R.lon[i]], { radius: 5, color: '#c92a2a', fillOpacity: .8 })
+      .bindPopup(`<b>Tight curve</b><br>km ${R.km[i].toFixed(1)} · radius ${R.radius[i]} m<br>below the ${need.toFixed(0)} m needed for ${(vd * 3.6).toFixed(0)} km/h`)
       .addTo(restrLayer));
 }
 
-let chart = null;
+// vertical hover line shared by the two corridor charts
+let cursorX = null;
+const cursorPlugin = { id: 'cursor', afterDraw(c) {
+  if (cursorX === null) return;
+  const x = c.scales.x.getPixelForValue(cursorX), { top, bottom } = c.chartArea;
+  if (x < c.chartArea.left || x > c.chartArea.right) return;
+  const g = c.ctx; g.save(); g.strokeStyle = '#495057'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, top); g.lineTo(x, bottom); g.stroke(); g.restore();
+} };
+
+let charts = [];
 function showResult() {
   const R = result;
   $('resultsBox').style.display = 'block';
-  $('colorBy').innerHTML = '<option value="mode">Segment mode</option>' +
-    R.runs.map((r, i) => `<option value="${i}" ${i === 0 ? 'selected' : ''}>Speed: ${esc(r.name)}</option>`).join('');
+  $('colorBy').innerHTML = '<option value="mode">Segment mode</option><option value="geom">Speed the geometry allows</option>';
   $('colorBy').onchange = drawBuilt;
   const km = R.km[R.km.length - 1];
-  $('results').innerHTML = `<div class="hint">${km.toFixed(1)} km (${(km / 1.609344).toFixed(1)} mi) · ${R.segments.map(s => MODE_NAME[s.mode]).join(' → ')}</div>` +
-    R.runs.map((r, i) => `<div class="card" style="border-color:${RUN_COLORS[i % 6]}">
-      <div>${esc(r.name)}</div><div class="t">${fmtTime(r.total_time_s)}</div>
-      <div>avg ${r.avg_kmh.toFixed(0)} km/h · top ${r.max_kmh.toFixed(0)} km/h · ${fmtTime(r.time_lost_curves_s)} lost to curves · ${r.energy_kwh.toFixed(0)} kWh</div>
-      ${r.stalled_km.length ? `<div style="color:#c92a2a">⚠ cannot climb grade at km ${r.stalled_km.slice(0, 5).join(', ')}</div>` : ''}
-      <a href="#" class="more">details</a><pre>${esc(r.summary)}</pre></div>`).join('');
-  document.querySelectorAll('.card .more').forEach(a => a.onclick = ev => { ev.preventDefault(); a.parentElement.classList.toggle('open'); });
+  const zs = R.z.filter(z => z !== null), rs = R.radius.filter(r => r !== null), gs = R.grade.filter(g => g !== null);
+  $('results').innerHTML = `<div class="hint">${R.segments.map(s => MODE_NAME[s.mode]).join(' → ')}</div>
+    <div class="tiles">
+      <div class="tile"><div class="v">${km.toFixed(1)} km</div><div class="l">${(km / 1.609344).toFixed(1)} mi</div></div>
+      <div class="tile"><div class="v">${R.stops.length}</div><div class="l">intermediate stops</div></div>
+      <div class="tile"><div class="v">${rs.length ? fmtNum(Math.min(...rs)) : '–'} m</div><div class="l">sharpest curve</div></div>
+      <div class="tile"><div class="v">${gs.length ? Math.max(...gs.map(Math.abs)).toFixed(1) : '–'} %</div><div class="l">steepest grade</div></div>
+      <div class="tile"><div class="v">${zs.length ? fmtNum(Math.min(...zs)) + '–' + fmtNum(Math.max(...zs)) : '–'}</div><div class="l">elevation range (m)</div></div>
+    </div>`;
   drawBuilt();
   map.fitBounds(L.latLngBounds(R.lat.map((a, i) => [a, R.lon[i]])), { padding: [30, 30] });
 
-  $('chartbox').style.display = 'block';
+  $('chartbox').style.display = 'grid';
   map.invalidateSize();
-  const datasets = [];
-  R.runs.forEach((r, i) => {
-    const c = RUN_COLORS[i % 6];
-    datasets.push({ label: r.name, data: r.v, borderColor: c, borderWidth: 1.6, pointRadius: 0, yAxisID: 'y' });
-    datasets.push({ label: `${r.id} limit`, data: r.vlim, borderColor: c, borderWidth: .8, borderDash: [4, 3], pointRadius: 0, yAxisID: 'y' });
-  });
-  if (R.posted.some(v => v !== null))
-    datasets.push({ label: 'Line top speed (OpenRailwayMap)', data: R.posted, borderColor: '#212529', borderWidth: 1, stepped: true, pointRadius: 0, yAxisID: 'y', spanGaps: false });
-  datasets.push({ label: 'Elevation (m)', data: R.z, borderColor: '#a0522d', backgroundColor: '#a0522d22', fill: true, borderWidth: 1, pointRadius: 0, yAxisID: 'y2' });
-  if (chart) chart.destroy();
-  chart = new Chart($('chart'), {
-    type: 'line',
-    data: { labels: R.km, datasets },
-    options: {
-      animation: false, responsive: true, maintainAspectRatio: false, parsing: true, normalized: true,
-      interaction: { mode: 'index', intersect: false },
-      scales: {
-        x: { type: 'linear', title: { display: true, text: 'km' }, min: 0, max: km },
-        y: { title: { display: true, text: 'km/h' }, min: 0 },
-        y2: { position: 'right', title: { display: true, text: 'elevation m' }, grid: { display: false } },
-      },
-      plugins: {
-        legend: { labels: { boxWidth: 12, font: { size: 11 }, filter: it => !it.text.endsWith(' limit') } },
-        tooltip: { callbacks: { title: it => `km ${(+it[0].label).toFixed(2)} · radius ${R.radius[it[0].dataIndex] ?? '∞'} m · grade ${R.grade[it[0].dataIndex]}%` } },
-      },
-      onHover: (ev, els) => {
-        if (!els.length) return;
-        const i = els[0].index;
-        if (!hoverMarker) hoverMarker = L.circleMarker([0, 0], { radius: 8, color: '#000', weight: 2, fillColor: '#ffd43b', fillOpacity: 1 }).addTo(map);
-        hoverMarker.setLatLng([R.lat[i], R.lon[i]]);
-      },
+  charts.forEach(c => c.destroy());
+  const xy = arr => arr.map((y, i) => ({ x: R.km[i], y }));
+  const vg = geomSpeed(R);
+  const common = (ytitle, extra = {}) => ({
+    animation: false, responsive: true, maintainAspectRatio: false, parsing: false, normalized: true,
+    interaction: { mode: 'index', intersect: false },
+    scales: { x: { type: 'linear', min: 0, max: km, title: { display: false }, ticks: { callback: v => Math.round(v) + ' km' }, grid: { color: '#f1f3f5' } },
+              y: { title: { display: true, text: ytitle }, grid: { color: '#f1f3f5' }, ...extra } },
+    plugins: { decimation: { enabled: true, algorithm: 'lttb', samples: 1200 },
+      tooltip: { callbacks: { title: it => `km ${it[0].parsed.x.toFixed(2)} · radius ${R.radius[it[0].dataIndex] ?? '∞'} m · grade ${R.grade[it[0].dataIndex]}%` } } },
+    onHover: (ev, els, c) => {
+      if (!els.length) return;
+      const i = els[0].index;
+      cursorX = R.km[i]; charts.forEach(o => o !== c && o.draw());
+      if (!hoverMarker) hoverMarker = L.circleMarker([0, 0], { radius: 8, color: '#000', weight: 2, fillColor: '#ffd43b', fillOpacity: 1 }).addTo(map);
+      hoverMarker.setLatLng([R.lat[i], R.lon[i]]);
     },
   });
-  chart.data.datasets.forEach(d => { d.data = d.data.map((y, i) => ({ x: R.km[i], y })); });
-  chart.update();
+  const zOpts = common('elevation (m)');
+  zOpts.plugins.legend = { display: false };
+  charts.push(new Chart($('chartZ'), { type: 'line', plugins: [cursorPlugin], options: zOpts,
+    data: { datasets: [{ label: 'Elevation (m)', data: xy(R.z), borderColor: '#8a5a2b', backgroundColor: '#8a5a2b22', fill: true, borderWidth: 1.5, pointRadius: 0 }] } }));
+  const vOpts = common('km/h', { min: 0 });
+  vOpts.plugins.legend = { labels: { boxWidth: 12, font: { size: 11 } } };
+  const ds = [{ label: 'Speed the geometry allows', data: xy(vg), borderColor: '#257de0', borderWidth: 1.5, pointRadius: 0 }];
+  if (R.posted.some(v => v !== null))
+    ds.push({ label: 'Existing line top speed (OpenRailwayMap)', data: xy(R.posted), borderColor: '#495057', borderWidth: 1, borderDash: [4, 3], stepped: true, pointRadius: 0, spanGaps: false });
+  charts.push(new Chart($('chartV'), { type: 'line', plugins: [cursorPlugin], options: vOpts, data: { datasets: ds } }));
 }
 
 // ---------------------------------------------------------------- XML export/import (same format as the CLI's --route)
 $('export').onclick = () => {
   if (points.length < 2) return;
-  const req = request(false);
+  const req = request();
   const attr = (k, v) => v === null || v === undefined || v === '' ? '' : ` ${k}="${esc(v)}"`;
   let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<route name="${esc(req.name)}">\n`;
   let i = 0;
@@ -736,7 +724,7 @@ $('importFile').onchange = async ev => {
   points = []; legs = [];
   const num = (el, k) => el.getAttribute(k) === null ? null : +el.getAttribute(k);
   route.querySelectorAll('segment').forEach(seg => {
-    const pts = [...seg.querySelectorAll('point')].map(p => ({ lat: +p.getAttribute('lat'), lon: +p.getAttribute('lon'), name: p.getAttribute('name') || '', stop: false, dwell_s: 120 }));
+    const pts = [...seg.querySelectorAll('point')].map(p => ({ lat: +p.getAttribute('lat'), lon: +p.getAttribute('lon'), name: p.getAttribute('name') || '', stop: false, dwell_s: defaultDwell() }));
     const leg = { mode: seg.getAttribute('mode') || 'median', line_speed_kmh: num(seg, 'line_speed_kmh'), cant_mm: num(seg, 'cant_mm'),
       existing_speeds: seg.getAttribute('existing_speeds') !== 'false', unknown_speed_kmh: num(seg, 'unknown_speed_kmh'), design_radius_m: num(seg, 'design_radius_m') };
     const last = points[points.length - 1];
@@ -758,11 +746,36 @@ $('importFile').onchange = async ev => {
   if (points.length) map.fitBounds(L.latLngBounds(points.map(p => [p.lat, p.lon])), { padding: [40, 40] });
   ev.target.value = '';
   // no corridor stored in the file (older export, or written by hand / the command line): build it now
-  if (!result && points.length >= 2) await run(false);
+  if (!result && points.length >= 2) await run();
 };
 
-render();
-setLocked(locked);
+// ---------------------------------------------------------------- start-up
+function radiusHint() {
+  const st = GENERAL.settings, v = (+st.design_speed_kmh || 350) / 3.6;
+  const r = v * v * 1500 / (9.80665 * ((+st.cant_mm || 160) + (+st.design_cant_deficiency_mm || 90)));
+  $('radiusHint').textContent = st.design_radius_m ? `New lines use a ${fmtNum(st.design_radius_m)} m radius.`
+    : `Automatic new-line radius: ${fmtNum(r)} m (for ${fmtNum(v * 3.6)} km/h).`;
+}
+(async () => {
+  navBar('index.html');
+  try { await loadGeneral(); }
+  catch (e) { alert(e.message); return; }
+  bindSettings();
+  radiusHint();
+  document.addEventListener('setting', ev => {
+    radiusHint();
+    if (result && ['design_speed_kmh', 'design_cant_deficiency_mm', 'cant_mm'].includes(ev.detail.k)) showResult();
+  });
+  const saved = getJSON(ROUTE_KEY);
+  if (saved && Array.isArray(saved.points)) {
+    points = saved.points; legs = saved.legs || []; $('routeName').value = saved.name || 'My corridor';
+  }
+  render();
+  setLocked(locked);
+  const savedResult = getJSON('railsim.corridorResult');
+  if (savedResult && points.length >= 2) { result = savedResult; showResult(); render(); }
+  else if (points.length) map.fitBounds(L.latLngBounds(points.map(p => [p.lat, p.lon])), { padding: [40, 40] });
+})();
 </script>
 </body>
 </html>

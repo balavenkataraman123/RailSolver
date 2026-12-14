@@ -1,15 +1,29 @@
 """Local web interface: python -m railsim.server [--port 8765]
 
+Pages (railsim/web/)
+  /                           corridor: place and build the line
+  /trains.html                trains and simulation: pick trains, adjust them, detailed results
+  /consist.html               consist maker: locomotives + coaches from trains/vehicles/*.xml
+  /custom.html                custom train editor
+
 Endpoints
-  GET  /                      the map UI (railsim/web/index.html)
-  GET  /api/trains            train XML files found in the trains directory
+  GET  /api/trains            built-in trains (trains/*.xml), full parameters
+  GET  /api/general           general.xml: settings, parameter overrides, consists, custom trains
+  POST /api/general           merge an update into general.xml
+  GET  /api/vehicles          vehicle catalog for the consist maker
+  POST /api/consist/derive    consist -> train parameters (+ per-vehicle breakdown)
+  POST /api/train/xml         train parameters -> trains/*.xml text
   GET  /api/snap?lat&lon      nearest existing rail line (OpenRailwayMap/OSM data) with its name and top speed
   POST /api/run               build (and optionally simulate) a route; returns a job id
+  POST /api/simulate          simulate trains (parameter dicts) on a route; reuses the built corridor
   GET  /api/job/<id>          job status, progress log and result
 """
 import argparse
+import hashlib
 import json
 import math
+import pickle
+import re
 import threading
 import time
 import traceback
@@ -21,18 +35,28 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import geo, report
+from . import consist as consist_mod
+from . import general, geo, report
 from .alignment import Config, Route, Segment, Stop, build_alignment
-from .net import Cancelled, check_cancel, set_cancel_check
+from .net import CACHE_DIR, Cancelled, check_cancel, set_cancel_check
 from . import regions
 from .railgraph import parse_maxspeed
-from .simulate import G, GAUGE_MM, simulate
+from .simulate import G, GAUGE_MM, curve_resistance_n, simulate
 from .sources import overpass
-from .train import load_train
+from .train import load_train, train_from_dict, train_to_xml
 
 WEB_DIR = Path(__file__).parent / "web"
 TRAIN_DIR = Path(__file__).parent.parent / "trains"
 JOBS: dict[str, dict] = {}
+
+
+ALIGN_DIR = CACHE_DIR / "alignments"
+_ALIGN_MEM = {}          # corridor key -> (Alignment, route name)
+_ALIGN_LOCK = threading.Lock()
+# request settings that change the built corridor (the rest only affect simulation)
+ALIGN_SETTINGS = ("cant_mm", "vertical", "design_radius_m", "design_speed_kmh", "design_cant_deficiency_mm",
+                  "max_grade", "smooth_m", "rail_buffer_km", "rail_types", "max_turn_deg", "remove_loops",
+                  "loop_tolerance_m")
 
 
 def list_trains():
@@ -40,10 +64,13 @@ def list_trains():
     for f in sorted(TRAIN_DIR.glob("*.xml")):
         try:
             t = load_train(f)
-            out.append({"file": f.name, "id": t.id, "name": t.name, "max_kmh": t.max_operating_kmh,
-                        "design_kmh": t.max_design_kmh, "tilting": t.tilting})
+            d = t.to_dict()
+            d.update(file=f.name, key=f"builtin:{t.id}", kind="builtin", category=t.category or "hsr", max_kmh=t.max_operating_kmh,
+                     design_kmh=t.max_design_kmh)
+            out.append(d)
         except Exception as e:  # show broken files rather than hiding them
-            out.append({"file": f.name, "id": f.stem, "name": f"{f.name} (error: {e})", "error": True})
+            out.append({"file": f.name, "id": f.stem, "key": f"builtin:{f.stem}", "kind": "builtin", "category": "hsr",
+                        "name": f"{f.name} (error: {e})", "error": True})
     return out
 
 
@@ -143,16 +170,19 @@ def config_from_settings(st, trains):
     """UI settings dict -> Config (the same defaults the web page uses)."""
     use_design = bool(st.get("use_design_speed"))
     cant = float(st.get("cant_mm") or 160)
-    if trains:
+    if _num(st.get("design_speed_kmh")):   # the web UI: corridor geometry does not depend on the trains
+        vtop = float(st["design_speed_kmh"]) / 3.6
+        dmin = _num(st.get("design_cant_deficiency_mm")) or 90.0
+    elif trains:
         vtop = max((t.max_design_kmh if use_design else t.max_operating_kmh) for t in trains) / 3.6
         dmin = min(t.max_cant_deficiency_mm for t in trains)
-        design_radius = vtop ** 2 * GAUGE_MM / (G * (cant + dmin))
     else:
-        design_radius = 7000.0
+        vtop, dmin = 350 / 3.6, 90.0
+    design_radius = vtop ** 2 * GAUGE_MM / (G * (cant + dmin))
     return Config(cant_mm=cant, design_radius_m=_num(st.get("design_radius_m")) or design_radius,
                   vertical=st.get("vertical", "dem"), smooth_m=float(st.get("smooth_m") or 150),
                   max_grade_percent=_num(st.get("max_grade")) or (
-                      min(t.max_grade_percent for t in trains) if trains else 3.5),
+                      min(t.max_grade_percent for t in trains) if trains else 3.0),
                   rail_buffer_m=float(st.get("rail_buffer_km") or 10) * 1000,
                   rail_types=tuple(str(st.get("rail_types") or "rail").split(",")),
                   max_turn_deg=float(st.get("max_turn_deg") or 35),
@@ -160,46 +190,161 @@ def config_from_settings(st, trains):
                   loop_tolerance_m=float(st.get("loop_tolerance_m") or 100))
 
 
-def build_result(route, cfg, trains, use_design=False, log=print):
-    """Build the alignment, simulate each train and return the JSON the web page draws
-    (also what Export XML / railsim.embed store inside a route file)."""
-    log(f"Building alignment ({len(route.segments)} segments; new-line radius {cfg.design_radius_m:.0f} m)")
-    al = build_alignment(route, cfg, log=log)
-    log(f"Alignment: {al.s[-1] / 1000:.1f} km")
+def sample_index(al):
     n = len(al.s)
     k = max(1, n // 6000)
-    idx = np.unique(np.concatenate([np.arange(0, n, k), [n - 1], [i for i, _, _ in al.stops]])).astype(int)
+    return np.unique(np.concatenate([np.arange(0, n, k), [n - 1], [i for i, _, _ in al.stops]])).astype(int)
 
-    def arr(a, nd=1):
-        return [None if not math.isfinite(x) else round(float(x), nd) for x in a[idx]]
 
-    result = {
-        "km": arr(al.s / 1000, 3), "lat": arr(al.lat, 6), "lon": arr(al.lon, 6), "z": arr(al.z),
-        "grade": arr(al.grade * 100, 2), "radius": arr(np.minimum(al.radius, 1e6), 0),
-        "posted": arr(al.posted_speed, 0),
+def _arr(a, idx, nd=1):
+    return [None if not math.isfinite(x) else round(float(x), nd) for x in np.asarray(a, float)[idx]]
+
+
+def corridor_json(al, idx):
+    return {
+        "km": _arr(al.s / 1000, idx, 3), "lat": _arr(al.lat, idx, 6), "lon": _arr(al.lon, idx, 6),
+        "z": _arr(al.z, idx), "grade": _arr(al.grade * 100, idx, 2), "radius": _arr(np.minimum(al.radius, 1e6), idx, 0),
+        "posted": _arr(al.posted_speed, idx, 0), "cant": _arr(al.cant_mm, idx, 0),
         "segments": [{"mode": m, "i0": int(np.searchsorted(idx, a)), "i1": int(np.searchsorted(idx, b))}
                      for m, a, b in al.segments],
         "stops": [{"i": int(np.searchsorted(idx, i)), "name": nm, "dwell_s": d} for i, d, nm in al.stops],
         "runs": [],
     }
+
+
+def run_json(al, res, route_name, idx):
+    t = res.train
+    _, worst = report.restrictions(al, res, top=200)
+    return {
+        "id": t.id, "name": t.name, "summary": report.summary(al, res, route_name),
+        "total_time_s": res.total_time_s, "run_time_s": res.run_time_s,
+        "time_lost_curves_s": res.time_lost_curves_s, "energy_kwh": res.energy_kwh,
+        "max_kmh": float(res.v.max() * 3.6),
+        "avg_kmh": al.s[-1] / 1000 / (res.run_time_s / 3600),
+        "v": _arr(res.v * 3.6, idx), "vlim": _arr(res.vlim * 3.6, idx), "vcurve": _arr(np.minimum(res.vcurve * 3.6, 999), idx),
+        "t": _arr(res.t, idx, 0), "stalled_km": [round(al.s[i] / 1000, 2) for i in res.stalled_at],
+        "restrictions": [{k2: (round(v, 5) if k2 in ("lat", "lon") else round(v, 1)) for k2, v in r.items()}
+                         for r in worst],
+    }
+
+
+def run_detail(al, res, idx):
+    """Extra per-run data for the trains page: power, energy, regimes, station times, performance curves."""
+    tr = res.train
+    v, s = res.v, al.s
+    ds = np.maximum(np.diff(s), 1e-6)
+    vavg = (v[:-1] + v[1:]) / 2
+    acc = (v[1:] ** 2 - v[:-1] ** 2) / (2 * ds)
+    m, me = tr.mass_kg, tr.effective_mass_kg
+    curve_res = np.array([curve_resistance_n(r, m) for r in al.radius[:-1]])
+    res_n = np.array([tr.resistance_n(x) for x in vavg])
+    force = me * acc + res_n + m * G * al.grade[:-1] + curve_res      # wheel force needed (N), <0 = braking
+    avail = np.array([tr.tractive_effort_n(x) for x in vavg])
+    trac = np.clip(force, 0, avail)
+    power_kw = np.append(np.where(force > 0, trac, force) * vavg / 1000, 0.0)
+    energy = np.concatenate([[0.0], np.cumsum(trac * ds) / 3.6e6])
+    dt = ds / np.maximum(vavg, 0.05)
+
+    # driving regimes by time (dwell excluded)
+    vmax = float(v.max()) or 1.0
+    braking = (acc < -0.02) & (force < 0)
+    accel = (acc > 0.02) & ~braking
+    cruise = ~braking & ~accel & (vavg > 0.2)
+    regimes = {"accelerating": float(dt[accel].sum()), "cruising": float(dt[cruise].sum()),
+               "braking": float(dt[braking].sum()),
+               "near_top_speed": float(dt[vavg >= 0.95 * vmax].sum())}
+
+    stations = [{"name": "Origin", "km": 0.0, "arrive_s": None, "depart_s": 0.0, "dwell_s": 0}]
+    for i, d, nm in al.stops:
+        stations.append({"name": nm or f"Stop at km {s[i] / 1000:.1f}", "km": round(s[i] / 1000, 3),
+                         "arrive_s": round(float(res.t[i]), 1), "depart_s": round(float(res.t[i]) + d, 1),
+                         "dwell_s": d})
+    stations.append({"name": "Destination", "km": round(s[-1] / 1000, 3), "arrive_s": round(res.total_time_s, 1),
+                     "depart_s": None, "dwell_s": 0})
+
+    top = max(tr.max_design_kmh, tr.max_operating_kmh) + 20
+    vk = np.arange(0, top + 1, 2.0)
+    g_up = float(np.nanmax(al.grade)) if len(al.grade) else 0.0
+    perf = {"v_kmh": vk.tolist(),
+            "te_kn": [round(tr.tractive_effort_n(x / 3.6) / 1000, 2) for x in vk],
+            "res_kn": [round(tr.resistance_n(x / 3.6) / 1000, 2) for x in vk],
+            "res_grade_kn": [round((tr.resistance_n(x / 3.6) + m * G * g_up) / 1000, 2) for x in vk],
+            "steepest_grade_percent": round(g_up * 100, 2)}
+    km = s[-1] / 1000
+    out = {"a": _arr(np.append(acc, 0.0), idx, 3), "power_kw": _arr(power_kw, idx, 0),
+           "energy_kwh_cum": _arr(energy, idx, 1), "regimes": regimes, "stations": stations, "perf": perf,
+           "kwh_per_km": res.energy_kwh / km, "seats": tr.seats,
+           "kwh_per_seat_100km": (res.energy_kwh / km * 100 / tr.seats) if tr.seats else None,
+           "peak_power_kw": float(np.max(power_kw)), "mass_t": m / 1000, "power_source": tr.power_source}
+    if tr.is_diesel:   # litres: traction work through the transmission, plus head-end power for the whole trip
+        fuel = tr.diesel_litres(energy, res.t)
+        total = float(fuel[-1])
+        out.update(fuel_l_cum=_arr(fuel, idx, 1), fuel_l=total,
+                   fuel_hep_l=float(tr.diesel_litres(0.0, res.total_time_s)), fuel_l_per_km=total / km,
+                   fuel_l_per_seat_100km=(total / km * 100 / tr.seats) if tr.seats else None)
+    return out
+
+
+def build_result(route, cfg, trains, use_design=False, log=print, al=None):
+    """Build the alignment, simulate each train and return the JSON the web page draws
+    (also what Export XML / railsim.embed store inside a route file)."""
+    if al is None:
+        log(f"Building alignment ({len(route.segments)} segments; new-line radius {cfg.design_radius_m:.0f} m)")
+        al = build_alignment(route, cfg, log=log)
+    log(f"Alignment: {al.s[-1] / 1000:.1f} km")
+    idx = sample_index(al)
+    result = corridor_json(al, idx)
     for t in trains:
         log(f"Simulating {t.name}")
         res = simulate(al, t, use_design)
         log(f"  re-simulated {res.passes_run} of {res.passes_total} leg passes "
             f"({len(al.legs) - 1} legs; the rest unchanged, reused)")
-        _, worst = report.restrictions(al, res, top=200)
-        result["runs"].append({
-            "id": t.id, "name": t.name, "summary": report.summary(al, res, route.name),
-            "total_time_s": res.total_time_s, "run_time_s": res.run_time_s,
-            "time_lost_curves_s": res.time_lost_curves_s, "energy_kwh": res.energy_kwh,
-            "max_kmh": float(res.v.max() * 3.6),
-            "avg_kmh": al.s[-1] / 1000 / (res.run_time_s / 3600),
-            "v": arr(res.v * 3.6), "vlim": arr(res.vlim * 3.6), "vcurve": arr(np.minimum(res.vcurve * 3.6, 999)),
-            "t": arr(res.t, 0), "stalled_km": [round(al.s[i] / 1000, 2) for i in res.stalled_at],
-            "restrictions": [{k2: (round(v, 5) if k2 in ("lat", "lon") else round(v, 1)) for k2, v in r.items()}
-                             for r in worst],
-        })
+        result["runs"].append(run_json(al, res, route.name, idx))
     return result
+
+
+def corridor_key(req):
+    st = req.get("settings") or {}
+    key = {"points": [[round(float(p["lat"]), 7), round(float(p["lon"]), 7), p.get("name") or "",
+                       bool(p.get("stop")), float(p.get("dwell_s") or 120)] for p in req.get("points", [])],
+           "legs": req.get("legs", []),
+           "settings": {k: (None if st.get(k) in (None, "") else str(st.get(k))) for k in ALIGN_SETTINGS}}
+    return hashlib.blake2b(json.dumps(key, sort_keys=True).encode(), digest_size=12).hexdigest()
+
+
+def get_alignment(req, log, force=False):
+    """Built corridor for a route request: from memory, the disk cache, or built now."""
+    key = corridor_key(req)
+    route = route_from_json(req)
+    path = ALIGN_DIR / f"{key}.pkl"
+    if not force:
+        with _ALIGN_LOCK:
+            al = _ALIGN_MEM.get(key)
+        if al is None and path.exists():
+            try:
+                al = pickle.loads(path.read_bytes())
+                log("Corridor loaded from the cache of built corridors")
+            except Exception:
+                al = None
+        if al is not None:
+            with _ALIGN_LOCK:
+                _ALIGN_MEM[key] = al
+            return al, route, key
+    cfg = config_from_settings(req.get("settings") or {}, [])
+    log(f"Building alignment ({len(route.segments)} segments; new-line radius {cfg.design_radius_m:.0f} m)")
+    al = build_alignment(route, cfg, log=log)
+    with _ALIGN_LOCK:
+        _ALIGN_MEM[key] = al
+        while len(_ALIGN_MEM) > 12:
+            _ALIGN_MEM.pop(next(iter(_ALIGN_MEM)))
+    try:
+        ALIGN_DIR.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(pickle.dumps(al))
+        for old in sorted(ALIGN_DIR.glob("*.pkl"), key=lambda f: f.stat().st_mtime)[:-40]:
+            old.unlink()
+    except OSError as e:
+        log(f"(could not cache the built corridor on disk: {e})")
+    return al, route, key
 
 
 def run_job(job, req):
@@ -221,13 +366,16 @@ def run_job(job, req):
         job["log"].append(msg)
 
     try:
-        trains = [load_train(TRAIN_DIR / Path(f).name) for f in req.get("trains", [])]
-        if req.get("simulate", True) and not trains:
-            raise ValueError("select at least one train")
-        use_design = bool(st.get("use_design_speed"))
-        cfg = config_from_settings(st, trains)
-        route = route_from_json(req)
-        result = build_result(route, cfg, trains, use_design, log)
+        if job.get("kind") == "simulate":
+            result = simulate_request(req, log)
+        else:
+            trains = [load_train(TRAIN_DIR / Path(f).name) for f in req.get("trains", [])]
+            if req.get("simulate", False) and not trains:
+                raise ValueError("select at least one train")
+            al, route, key = get_alignment(req, log, force=bool(req.get("rebuild")))
+            cfg = config_from_settings(st, trains)
+            result = build_result(route, cfg, trains, bool(st.get("use_design_speed")), log, al=al)
+            result["corridor_key"] = key
         job["result"] = result
         job["status"] = "done"
         log("Done.")
@@ -242,6 +390,33 @@ def run_job(job, req):
         e = job["error"]
         job["log"].append(f"ERROR: {e}")
         traceback.print_exc()
+
+
+def simulate_request(req, log):
+    """{points, legs, settings, name, trains: [train dicts with 'key'], use_design_speed} -> corridor + detailed runs."""
+    specs = req.get("trains") or []
+    if not specs:
+        raise ValueError("pick at least one train")
+    trains = [train_from_dict(d) for d in specs]
+    al, route, key = get_alignment(req, log)
+    idx = sample_index(al)
+    result = corridor_json(al, idx)
+    result["corridor_key"] = key
+    result["name"] = route.name
+    use_design = bool(req.get("use_design_speed"))
+    for d, t in zip(specs, trains):
+        log(f"Simulating {t.name}")
+        res = simulate(al, t, use_design)
+        run = run_json(al, res, route.name, idx)
+        run.update(run_detail(al, res, idx))
+        run["key"] = d.get("key") or t.id
+        result["runs"].append(run)
+    return result
+
+
+STATIC = re.compile(r"^[\w-]+\.(html|js|css|svg)$")
+CTYPES = {"html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8",
+          "css": "text/css; charset=utf-8", "svg": "image/svg+xml"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -262,10 +437,17 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         try:
-            if u.path in ("/", "/index.html"):
-                return self._send(200, (WEB_DIR / "index.html").read_bytes(), "text/html; charset=utf-8")
+            name = "index.html" if u.path == "/" else u.path.lstrip("/")
+            if name in ("trains", "consist", "custom"):
+                name += ".html"
+            if STATIC.match(name) and (WEB_DIR / name).is_file():
+                return self._send(200, (WEB_DIR / name).read_bytes(), CTYPES[name.rsplit(".", 1)[1]])
             if u.path == "/api/trains":
                 return self._send(200, list_trains())
+            if u.path == "/api/general":
+                return self._send(200, general.get())
+            if u.path == "/api/vehicles":
+                return self._send(200, list(consist_mod.load_catalog().values()))
             if u.path == "/api/regions":
                 return self._send(200, regions.list_regions(with_tiles=q.get("tiles") == "1"))
             if u.path == "/api/regions/plan":
@@ -310,7 +492,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, {"error": "no such job"})
             job["cancel"].set()
             return self._send(200, {"ok": True})
-        if path not in ("/api/run", "/api/regions/download", "/api/regions/delete"):
+        if path not in ("/api/run", "/api/simulate", "/api/regions/download", "/api/regions/delete",
+                        "/api/general", "/api/consist/derive", "/api/train/xml"):
             return self._send(404, {"error": "not found"})
         try:
             req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -319,8 +502,23 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/regions/delete":
             regions.delete(str(req.get("slug", "")))
             return self._send(200, {"ok": True})
+        try:
+            if path == "/api/general":
+                return self._send(200, general.update(req))
+            if path == "/api/consist/derive":
+                st = general.get()["settings"]
+                train, info = consist_mod.derive(req, consist_mod.load_catalog(), st)
+                return self._send(200, {"train": train.to_dict(), "breakdown": info})
+            if path == "/api/train/xml":
+                return self._send(200, {"xml": train_to_xml(train_from_dict(req))})
+        except (ValueError, KeyError, TypeError) as e:
+            return self._send(400, {"error": str(e)})
+        except Exception as e:
+            traceback.print_exc()
+            return self._send(500, {"error": f"{type(e).__name__}: {e}"})
         jid = uuid.uuid4().hex[:12]
-        JOBS[jid] = {"status": "running", "log": [], "cancel": threading.Event()}
+        JOBS[jid] = {"status": "running", "log": [], "cancel": threading.Event(),
+                     "kind": "simulate" if path == "/api/simulate" else "run"}
         target = run_region_job if path == "/api/regions/download" else run_job
         threading.Thread(target=target, args=(JOBS[jid], req), daemon=True).start()
         self._send(200, {"job": jid})

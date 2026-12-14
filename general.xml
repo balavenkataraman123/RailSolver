@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<general version="1">
+  <!-- railsim overall settings and train data, written by the web interface. Edit by hand only while the server is stopped. -->
+  <settings>
+    <setting name="snap_radius_m" value="1500" description="Snapping distance to an existing rail line (m)" />
+    <setting name="default_dwell_s" value="120" description="Dwell time for a new stop (s)" />
+    <setting name="cant_mm" value="160" description="Installed cant (mm)" />
+    <setting name="vertical" value="dem" description="Vertical profile: dem | capped | flat" />
+    <setting name="design_radius_m" value="" description="New-line curve radius (m); empty = from design speed" />
+    <setting name="design_speed_kmh" value="350" description="Design speed for automatic new-line curve radius (km/h)" />
+    <setting name="design_cant_deficiency_mm" value="90" description="Cant deficiency for the automatic radius (mm)" />
+    <setting name="max_grade" value="" description="Max grade for cut/fill (%); empty = 3.0" />
+    <setting name="smooth_m" value="150" description="Centreline smoothing (m)" />
+    <setting name="rail_buffer_km" value="10" description="Rail search buffer (km)" />
+    <setting name="rail_types" value="rail" description="OSM railway=* types to route over" />
+    <setting name="max_turn_deg" value="35" description="Max turn at a rail junction (deg)" />
+    <setting name="time_limit_s" value="" description="Build time limit (s); empty = none" />
+    <setting name="loop_tolerance_m" value="100" description="Loop tolerance (m)" />
+    <setting name="remove_loops" value="true" description="Cut loops inside freeway-median legs" />
+    <setting name="use_design_speed" value="false" description="Run trains at design rather than operating top speed" />
+    <setting name="passenger_mass_kg" value="80" description="Mass per passenger incl. luggage (kg), for consists" />
+    <setting name="load_factor" value="1" description="Share of seats occupied, for consists" />
+    <setting name="consist_decel_ms2" value="0.5" description="Default service braking rate for consists (m/s2)" />
+    <setting name="selected_trains" value="builtin:CR400AF" description="Trains selected on the simulation page" />
+  </settings>
+  <overrides />
+  <consists>
+    <consist id="GO_Transit_Commuter" name="GO_Transit_Commuter">
+      <vehicle ref="MP40PH3C" reversed="false" />
+      <vehicle ref="BiLevel" reversed="false" />
+      <vehicle ref="BiLevel" reversed="false" />
+      <vehicle ref="BiLevel" reversed="false" />
+      <vehicle ref="BiLevel" reversed="false" />
+      <vehicle ref="BiLevel" reversed="false" />
+      <vehicle ref="BiLevel" reversed="false" />
+      <vehicle ref="BiLevel" reversed="false" />
+      <vehicle ref="BiLevel" reversed="false" />
+      <vehicle ref="BiLevel" reversed="false" />
+      <vehicle ref="BiLevel" reversed="false" />
+      <vehicle ref="BiLevel" reversed="false" />
+    </consist>
+  </consists>
+  <customTrains />
+</general>

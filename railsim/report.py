@@ -57,6 +57,11 @@ def summary(al, res, name):
         f"({np.diff(al.s)[steep[:-1]].sum() / 1000:.1f} km steeper than the train's {tr.max_grade_percent:.1f}% rating)",
         f"  traction energy    {res.energy_kwh:9.0f} kWh ({res.energy_kwh / km:.1f} kWh/km, no regen credit)",
     ]
+    if tr.is_diesel:
+        fuel = float(tr.diesel_litres(res.energy_kwh, res.total_time_s))
+        lines.append(f"  diesel fuel        {fuel:9.0f} L   ({fuel / km:.2f} L/km; traction at "
+                     f"{tr.transmission_efficiency:.0%} engine-to-wheel, {tr.hep_kw:.0f} kW head-end power, "
+                     f"{tr.sfc_g_per_kwh:.0f} g/kWh)")
     if res.stalled_at:
         locs = ", ".join(f"km {al.s[i] / 1000:.1f}" for i in res.stalled_at[:5])
         lines.append(f"  WARNING: train cannot climb the grade at {locs} (modelled as 1 m/s crawl)")

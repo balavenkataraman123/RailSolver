@@ -9,13 +9,21 @@
     traction    power_kw                       power at the wheel
                 max_tractive_effort_kn         starting / adhesion-limited effort
                 <curve><point v_kmh force_kn/>   optional measured effort curve (overrides the two above)
+                source                         electric (default) or diesel; diesel trains report fuel in litres
+                transmission_efficiency        diesel: engine output -> power at the wheel (default 0.82)
+                sfc_g_per_kwh                  diesel: engine specific fuel consumption (default 215)
+                hep_kw                         diesel: head-end power taken from the engine for the whole trip
     braking     service_decel_ms2              planning braking rate (not emergency)
     resistance  a_kn, b_kn_per_kmh, c_kn_per_kmh2   Davis: R = A + B v + C v^2 (v in km/h)
     curving     max_cant_deficiency_mm         unbalanced superelevation the train may run with
                 tilting                        informational
     limits      max_grade_percent              warning threshold, and default for -vertical capped
+    consist     cars, seats                    optional; seats feed per-seat energy figures
+    appearance  style, nose, body, stripe, accent   optional thumbnail colours (no effect on results)
+  Optional attributes on <train>: category (hsr, the default, or commuter), family, variant
+  (variants of one family are one choice in the web UI).
 -->
-<train id="CR400AF" name="CRRC CR400AF Fuxing (8-car)">
+<train id="CR400AF" family="CR400AF" variant="8 cars" name="CRRC CR400AF Fuxing (8-car)">
   <notes>
     Approximate figures from public sources; check them before relying on the results.
     8-car (4M4T) set, about 576 seats, 350 km/h in service, 400 km/h design.
@@ -23,7 +31,7 @@
     w = 0.53 + 0.00242 v + 0.000122 v^2 N/kN, scaled to the loaded weight (about 4,860 kN).
     Cant deficiency of 90 mm is the upper value used in Chinese 350 km/h design practice.
   </notes>
-  <consist cars="8" length_m="209"/>
+  <consist cars="8" length_m="209" seats="576"/>
   <mass tare_t="450" payload_t="46" rotational_factor="1.06"/>
   <speed max_operating_kmh="350" max_design_kmh="400"/>
   <traction power_kw="9750" max_tractive_effort_kn="280"/>
@@ -31,4 +39,5 @@
   <resistance a_kn="2.58" b_kn_per_kmh="0.01177" c_kn_per_kmh2="0.000593"/>
   <curving max_cant_deficiency_mm="90" tilting="false"/>
   <limits max_grade_percent="3.0"/>
+  <appearance style="hsr" nose="long" body="#f4f5f7" stripe="#c8102e" accent="#20242a"/>
 </train>
